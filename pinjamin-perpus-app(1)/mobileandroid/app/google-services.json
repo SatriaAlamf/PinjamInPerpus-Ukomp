@@ -1,0 +1,29 @@
+  {
+  "project_info": {
+    "project_number": "923980160342",
+    "project_id": "pinjaminperpus",
+    "storage_bucket": "pinjaminperpus.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:923980160342:android:034e6ae93d7c0bc7ae4af7",
+        "android_client_info": {
+          "package_name": "com.pinjaminperpus.mobile_android"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBFl8zNyb02JQo3vzXLZTBR_VSNV4CpzWg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

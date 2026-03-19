@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <!-- Emulator localhost mapping -->
+        <domain includeSubdomains="true">10.0.2.2</domain>
+        <domain includeSubdomains="true">localhost</domain>
+        <domain includeSubdomains="true">127.0.0.1</domain>
+        <!-- IP lokal PC untuk HP fisik via WiFi -->
+        <domain includeSubdomains="true">192.168.1.17</domain>
+        <!-- Range IP lokal umum -->
+        <domain includeSubdomains="true">192.168.1.1</domain>
+    </domain-config>
+    <!-- Fallback: izinkan semua cleartext untuk development -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
