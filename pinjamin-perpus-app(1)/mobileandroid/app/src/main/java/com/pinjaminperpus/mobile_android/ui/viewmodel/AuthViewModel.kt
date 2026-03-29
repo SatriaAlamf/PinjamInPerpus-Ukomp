@@ -5,7 +5,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pinjaminperpus.mobile_android.data.local.AuthPreferences
 import com.pinjaminperpus.mobile_android.data.remote.ApiConfig
-import com.pinjaminperpus.mobile_android.data.remote.response.MemberStatistics
 import com.pinjaminperpus.mobile_android.data.remote.response.ProfileResponse
 import com.pinjaminperpus.mobile_android.data.repository.AuthRepository
 import kotlinx.coroutines.flow.*
@@ -65,6 +64,12 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
 
     val memberStatus: StateFlow<String?> = authRepository.getMemberStatus()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val accountType: StateFlow<String?> = authRepository.getAccountType()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val canUseMemberFeatures: StateFlow<Boolean> = authRepository.canUseMemberFeatures()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     // ==================== UI STATE ====================
 
@@ -133,9 +138,9 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         name: String,
         email: String,
         password: String,
-        phone: String,
-        address: String,
-        type: String
+        phone: String? = null,
+        address: String? = null,
+        type: String? = null
     ) {
         viewModelScope.launch {
             _loading.value = true
@@ -154,6 +159,24 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
             result.onSuccess {
                 _successMessage.value = "Registrasi berhasil! Akun Anda sedang menunggu persetujuan admin."
                 _registerSuccess.value = true
+            }.onFailure { exception ->
+                _error.value = exception.message
+            }
+
+            _loading.value = false
+        }
+    }
+
+    fun loginWithGoogle(idToken: String) {
+        viewModelScope.launch {
+            _loading.value = true
+            _error.value = null
+
+            val result = authRepository.loginWithGoogle(idToken)
+
+            result.onSuccess {
+                _successMessage.value = "Login Google berhasil"
+                fetchProfile()
             }.onFailure { exception ->
                 _error.value = exception.message
             }
@@ -270,6 +293,34 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun requestMembership(
+        phone: String,
+        address: String,
+        type: String,
+        identityCard: String? = null
+    ) {
+        viewModelScope.launch {
+            _loading.value = true
+            _error.value = null
+
+            val result = authRepository.requestMembership(
+                phone = phone,
+                address = address,
+                type = type,
+                identityCard = identityCard
+            )
+
+            result.onSuccess {
+                _successMessage.value = "Pengajuan member berhasil dikirim"
+                fetchProfile()
+            }.onFailure { exception ->
+                _error.value = exception.message
+            }
+
+            _loading.value = false
+        }
+    }
+
     // ==================== UTILITY ====================
 
     /**
@@ -278,6 +329,10 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun clearError() {
         _error.value = null
+    }
+
+    fun setError(message: String) {
+        _error.value = message
     }
 
     /**

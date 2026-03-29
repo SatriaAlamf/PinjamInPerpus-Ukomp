@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { bookService, categoryService } from '@/services'
 import type { Book, Category } from '@/types'
 import type { BookFormData } from '@/services/bookService'
 import { DataTable, BaseButton, BaseCard, BaseBadge, BaseModal, BaseInput, BaseSelect, SearchInput, ConfirmDialog } from '@/components/common'
 import { Plus, Edit, Trash2, QrCode, Eye, Download, RefreshCw, BookOpen, Star } from 'lucide-vue-next'
 import QrcodeVue from 'qrcode.vue'
+
+const router = useRouter()
 
 // State
 const books = ref<any[]>([])
@@ -158,6 +161,10 @@ const openEditModal = (book: any) => {
   isFormModalOpen.value = true
 }
 
+const goToEditPage = (book: any) => {
+  router.push(`/books/${book.id}/edit`)
+}
+
 const openDetailModal = (book: any) => {
   selectedBook.value = book
   isDetailModalOpen.value = true
@@ -253,6 +260,9 @@ const onCoverError = (e: Event) => {
       <div class="flex gap-2">
         <BaseButton variant="ghost" @click="fetchBooks" :disabled="isLoading">
           <RefreshCw class="w-4 h-4" :class="{ 'animate-spin': isLoading }" />
+        </BaseButton>
+        <BaseButton variant="secondary" @click="router.push('/media-library')">
+          Storage Media
         </BaseButton>
         <BaseButton @click="openAddModal">
           <Plus class="w-4 h-4" />
@@ -369,7 +379,7 @@ const onCoverError = (e: Event) => {
             <BaseButton variant="ghost" size="sm" @click.stop="openDetailModal(row)">
               <Eye class="w-4 h-4" />
             </BaseButton>
-            <BaseButton variant="ghost" size="sm" @click.stop="openEditModal(row)">
+            <BaseButton variant="ghost" size="sm" @click.stop="goToEditPage(row)">
               <Edit class="w-4 h-4" />
             </BaseButton>
             <BaseButton variant="ghost" size="sm" @click.stop="confirmDelete(row)">

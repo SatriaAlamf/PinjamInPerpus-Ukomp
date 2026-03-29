@@ -19,6 +19,7 @@ class ConfirmationController extends Controller
     public function index()
     {
         $pendingRegistrations = Member::pending()
+            ->where('account_type', 'member')
             ->orderBy('created_at', 'desc')
             ->get();
 
@@ -67,7 +68,7 @@ class ConfirmationController extends Controller
     public function counts()
     {
         $counts = [
-            'registrations' => Member::pending()->count(),
+            'registrations' => Member::pending()->where('account_type', 'member')->count(),
             'borrowings' => Borrowing::where('status', 'pending')->count(),
             'returns' => Borrowing::where('status', 'waiting_return')->count(),
             'extensions' => ExtensionRequest::pending()->count(),
@@ -83,7 +84,7 @@ class ConfirmationController extends Controller
      */
     public function pendingRegistrations(Request $request)
     {
-        $query = Member::pending();
+        $query = Member::pending()->where('account_type', 'member');
 
         // Search
         if ($request->has('search')) {

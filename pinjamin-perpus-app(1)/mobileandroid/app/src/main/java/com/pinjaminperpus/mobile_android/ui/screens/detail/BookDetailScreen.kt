@@ -35,12 +35,14 @@ import com.pinjaminperpus.mobile_android.data.remote.response.ReviewResponse
 import com.pinjaminperpus.mobile_android.ui.components.BookCoverImage
 import com.pinjaminperpus.mobile_android.ui.components.SuccessDialog
 import com.pinjaminperpus.mobile_android.ui.theme.*
+import com.pinjaminperpus.mobile_android.ui.viewmodel.AuthViewModel
 import com.pinjaminperpus.mobile_android.ui.viewmodel.BookDetailViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BookDetailScreen(
     bookId: String,
+    authViewModel: AuthViewModel,
     bookDetailViewModel: BookDetailViewModel,
     onBackClick: () -> Unit,
     onBorrowSuccess: () -> Unit
@@ -71,10 +73,13 @@ fun BookDetailScreen(
     val isBorrowing by bookDetailViewModel.isBorrowing.collectAsState()
     val borrowSuccess by bookDetailViewModel.borrowSuccess.collectAsState()
     val borrowError by bookDetailViewModel.borrowError.collectAsState()
+    val canUseMemberFeatures by authViewModel.canUseMemberFeatures.collectAsState()
 
     // Local UI state
     var selectedTab by remember { mutableStateOf(0) }
     var showBorrowDialog by remember { mutableStateOf(false) }
+    var showMemberRequiredDialog by remember { mutableStateOf(false) }
+    var memberRequiredMessage by remember { mutableStateOf("Fitur ini memerlukan akun member aktif.") }
 
     // Snackbar for review feedback
     val snackbarHostState = remember { SnackbarHostState() }
@@ -203,7 +208,14 @@ fun BookDetailScreen(
                 ) {
                     // Favorite Button
                     OutlinedButton(
-                        onClick = { bookDetailViewModel.toggleFavorite() },
+                        onClick = {
+                            if (!canUseMemberFeatures) {
+                                memberRequiredMessage = "Tambahkan favorit hanya tersedia untuk member aktif. Silakan ajukan member di profil."
+                                showMemberRequiredDialog = true
+                            } else {
+                                bookDetailViewModel.toggleFavorite()
+                            }
+                        },
                         modifier = Modifier.size(52.dp),
                         shape = RoundedCornerShape(12.dp),
                         contentPadding = PaddingValues(0.dp)
@@ -217,7 +229,14 @@ fun BookDetailScreen(
 
                     // Borrow Button
                     Button(
-                        onClick = { showBorrowDialog = true },
+                        onClick = {
+                            if (!canUseMemberFeatures) {
+                                memberRequiredMessage = "Fitur pinjam buku hanya untuk member aktif. Silakan ajukan member di profil."
+                                showMemberRequiredDialog = true
+                            } else {
+                                showBorrowDialog = true
+                            }
+                        },
                         modifier = Modifier
                             .weight(1f)
                             .height(52.dp),
@@ -451,22 +470,63 @@ fun BookDetailScreen(
                         reviewReplies = reviewReplies,
                         onFilterRating = { bookDetailViewModel.loadAllReviews(it) },
                         onSubmitReview = { rating, comment ->
-                            bookDetailViewModel.submitReview(rating, comment)
+                            if (!canUseMemberFeatures) {
+                                memberRequiredMessage = "Menulis ulasan hanya untuk member aktif."
+                                showMemberRequiredDialog = true
+                            } else {
+                                bookDetailViewModel.submitReview(rating, comment)
+                            }
                         },
                         onUpdateReview = { reviewId, rating, comment ->
-                            bookDetailViewModel.updateReview(reviewId, rating, comment)
+                            if (!canUseMemberFeatures) {
+                                memberRequiredMessage = "Mengubah ulasan hanya untuk member aktif."
+                                showMemberRequiredDialog = true
+                            } else {
+                                bookDetailViewModel.updateReview(reviewId, rating, comment)
+                            }
                         },
                         onDeleteReview = { reviewId ->
-                            bookDetailViewModel.deleteReview(reviewId)
+                            if (!canUseMemberFeatures) {
+                                memberRequiredMessage = "Menghapus ulasan hanya untuk member aktif."
+                                showMemberRequiredDialog = true
+                            } else {
+                                bookDetailViewModel.deleteReview(reviewId)
+                            }
                         },
                         onReportReview = { reviewId, reason ->
-                            bookDetailViewModel.reportReview(reviewId, reason)
+                            if (!canUseMemberFeatures) {
+                                memberRequiredMessage = "Melaporkan ulasan hanya untuk member aktif."
+                                showMemberRequiredDialog = true
+                            } else {
+                                bookDetailViewModel.reportReview(reviewId, reason)
+                            }
                         },
                         onLoadMore = { bookDetailViewModel.loadMoreReviews() },
-                        onToggleLike = { reviewId -> bookDetailViewModel.toggleLike(reviewId) },
+                        onToggleLike = { reviewId ->
+                            if (!canUseMemberFeatures) {
+                                memberRequiredMessage = "Like ulasan hanya untuk member aktif."
+                                showMemberRequiredDialog = true
+                            } else {
+                                bookDetailViewModel.toggleLike(reviewId)
+                            }
+                        },
                         onLoadReplies = { reviewId -> bookDetailViewModel.loadReplies(reviewId) },
-                        onSubmitReply = { reviewId, content -> bookDetailViewModel.submitReply(reviewId, content) },
-                        onDeleteReply = { reviewId, replyId -> bookDetailViewModel.deleteReply(reviewId, replyId) }
+                        onSubmitReply = { reviewId, content ->
+                            if (!canUseMemberFeatures) {
+                                memberRequiredMessage = "Balas ulasan hanya untuk member aktif."
+                                showMemberRequiredDialog = true
+                            } else {
+                                bookDetailViewModel.submitReply(reviewId, content)
+                            }
+                        },
+                        onDeleteReply = { reviewId, replyId ->
+                            if (!canUseMemberFeatures) {
+                                memberRequiredMessage = "Menghapus balasan hanya untuk member aktif."
+                                showMemberRequiredDialog = true
+                            } else {
+                                bookDetailViewModel.deleteReply(reviewId, replyId)
+                            }
+                        }
                     )
                 }
             }
@@ -560,6 +620,19 @@ fun BookDetailScreen(
                     enabled = !isBorrowing
                 ) {
                     Text("Batal", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        )
+    }
+
+    if (showMemberRequiredDialog) {
+        AlertDialog(
+            onDismissRequest = { showMemberRequiredDialog = false },
+            title = { Text("Perlu Menjadi Member") },
+            text = { Text(memberRequiredMessage) },
+            confirmButton = {
+                TextButton(onClick = { showMemberRequiredDialog = false }) {
+                    Text("Mengerti")
                 }
             }
         )

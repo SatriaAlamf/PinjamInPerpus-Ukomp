@@ -1,5 +1,9 @@
 package com.pinjaminperpus.mobile_android.ui.screens.register
 
+import android.app.Activity
+import android.util.Log
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -16,12 +20,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.google.android.gms.common.api.ApiException
+import com.pinjaminperpus.mobile_android.R
 import com.pinjaminperpus.mobile_android.ui.theme.*
 import com.pinjaminperpus.mobile_android.ui.viewmodel.AuthViewModel
 
@@ -45,15 +54,51 @@ fun RegisterScreen(
     var selectedType by remember { mutableStateOf("Umum") }
     var typeExpanded by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
+    val context = LocalContext.current
+    val webClientId = remember { context.getString(R.string.google_web_client_id).trim() }
 
     // Member types from backend: 'Siswa', 'Mahasiswa', 'Dosen', 'Umum'
     val memberTypes = listOf("Siswa", "Mahasiswa", "Dosen", "Umum")
+
+    val googleSignInClient = remember {
+        val gsoBuilder = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestEmail()
+
+        if (webClientId.isNotEmpty()) {
+            gsoBuilder.requestIdToken(webClientId)
+        }
+
+        val gso = gsoBuilder.build()
+        GoogleSignIn.getClient(context, gso)
+    }
+
+    val googleSignInLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            val task = GoogleSignIn.getSignedInAccountFromIntent(result.data)
+            try {
+                val account = task.getResult(ApiException::class.java)
+                val idToken = account.idToken
+                if (!idToken.isNullOrBlank()) {
+                    authViewModel.loginWithGoogle(idToken)
+                } else {
+                    Log.e("GoogleAuth", "ID token null (register). webClientIdSet=${webClientId.isNotBlank()}")
+                    authViewModel.setError("Google Sign-In tidak mengembalikan ID token. Periksa konfigurasi OAuth Firebase.")
+                }
+            } catch (e: ApiException) {
+                Log.e("GoogleAuth", "Register sign in failed statusCode=${e.statusCode}", e)
+                authViewModel.setError("Login Google gagal (code ${e.statusCode}). Periksa SHA-1/SHA-256 dan OAuth Client ID.")
+            }
+        }
+    }
 
     // Observe ViewModel state
     val loading by authViewModel.loading.collectAsState()
     val error by authViewModel.error.collectAsState()
     val registerSuccess by authViewModel.registerSuccess.collectAsState()
     val successMessage by authViewModel.successMessage.collectAsState()
+    val isAuthenticated by authViewModel.isAuthenticated.collectAsState()
 
     // Show success dialog
     var showSuccessDialog by remember { mutableStateOf(false) }
@@ -62,6 +107,12 @@ fun RegisterScreen(
         if (registerSuccess) {
             showSuccessDialog = true
             authViewModel.clearRegisterSuccess()
+        }
+    }
+
+    LaunchedEffect(isAuthenticated) {
+        if (isAuthenticated) {
+            onLoginClick()
         }
     }
 
@@ -147,12 +198,34 @@ fun RegisterScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Isi data diri Anda untuk mulai meminjam buku dan jelajahi dunia baru.",
+                text = "Daftar cepat untuk mulai menjelajah katalog. Data member bisa dilengkapi nanti saat mengajukan member.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
             Spacer(modifier = Modifier.height(32.dp))
+
+            OutlinedButton(
+                onClick = {
+                    if (webClientId.isBlank()) {
+                        authViewModel.setError("google_web_client_id belum diisi di strings.xml")
+                    } else {
+                        googleSignInClient.signOut().addOnCompleteListener {
+                            googleSignInLauncher.launch(googleSignInClient.signInIntent)
+                        }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Default.AccountCircle, contentDescription = null)
+                Spacer(modifier = Modifier.width(10.dp))
+                Text("Daftar / Masuk dengan Google", fontWeight = FontWeight.SemiBold)
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
 
             // Form Fields
 
@@ -194,8 +267,8 @@ fun RegisterScreen(
             RegisterTextField(
                 value = phone,
                 onValueChange = { phone = it },
-                label = "Nomor HP",
-                placeholder = "0812xxxx",
+                label = "Nomor HP (Opsional)",
+                placeholder = "Isi saat ajukan member",
                 trailingIcon = {
                     Icon(
                         imageVector = Icons.Default.Smartphone,
@@ -217,7 +290,7 @@ fun RegisterScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Alamat",
+                    text = "Alamat (Opsional)",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground
@@ -249,7 +322,7 @@ fun RegisterScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
-                    text = "Tipe Anggota",
+                    text = "Rencana Tipe Member (Opsional)",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onBackground
@@ -398,8 +471,8 @@ fun RegisterScreen(
             Spacer(modifier = Modifier.height(32.dp))
 
             // Register Button
-            val isFormValid = name.isNotBlank() && email.isNotBlank() && phone.isNotBlank() &&
-                    address.isNotBlank() && password.length >= 6 && password == confirmPassword
+                val isFormValid = name.isNotBlank() && email.isNotBlank() &&
+                    password.length >= 6 && password == confirmPassword
 
             Button(
                 onClick = {
@@ -407,9 +480,9 @@ fun RegisterScreen(
                         name = name.trim(),
                         email = email.trim(),
                         password = password,
-                        phone = phone.trim(),
-                        address = address.trim(),
-                        type = selectedType
+                        phone = phone.trim().ifBlank { null },
+                        address = address.trim().ifBlank { null },
+                        type = if (phone.isNotBlank() && address.isNotBlank()) selectedType else null
                     )
                 },
                 modifier = Modifier

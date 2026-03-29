@@ -43,6 +43,12 @@ data class MemberResponse(
     @SerializedName("member_id")
     val memberId: String? = null,
 
+    @SerializedName("account_type")
+    val accountType: String? = null,
+
+    @SerializedName("can_use_member_features")
+    val canUseMemberFeatures: Boolean = false,
+
     @SerializedName("name")
     val name: String,
 
@@ -60,6 +66,12 @@ data class MemberResponse(
 
     @SerializedName("status")
     val status: String? = null,
+
+    @SerializedName("membership_contact_email")
+    val membershipContactEmail: String? = null,
+
+    @SerializedName("membership_rejection_reason")
+    val membershipRejectionReason: String? = null,
 
     @SerializedName("photo")
     val photo: String? = null,
@@ -82,6 +94,12 @@ data class ProfileResponse(
     @SerializedName("member_id")
     val memberId: String? = null,
 
+    @SerializedName("account_type")
+    val accountType: String? = null,
+
+    @SerializedName("can_use_member_features")
+    val canUseMemberFeatures: Boolean = false,
+
     @SerializedName("name")
     val name: String,
 
@@ -99,6 +117,12 @@ data class ProfileResponse(
 
     @SerializedName("status")
     val status: String? = null,
+
+    @SerializedName("membership_contact_email")
+    val membershipContactEmail: String? = null,
+
+    @SerializedName("membership_rejection_reason")
+    val membershipRejectionReason: String? = null,
 
     @SerializedName("photo")
     val photo: String? = null,
@@ -144,13 +168,13 @@ data class RegisterRequest(
     val password: String,
 
     @SerializedName("phone")
-    val phone: String,
+    val phone: String? = null,
 
     @SerializedName("address")
-    val address: String,
+    val address: String? = null,
 
     @SerializedName("type")
-    val type: String
+    val type: String? = null
 )
 
 /**
@@ -167,7 +191,13 @@ data class RegisterResponse(
     val email: String,
 
     @SerializedName("status")
-    val status: String
+    val status: String,
+
+    @SerializedName("account_type")
+    val accountType: String? = null,
+
+    @SerializedName("can_use_member_features")
+    val canUseMemberFeatures: Boolean = false
 )
 
 /**
@@ -197,6 +227,9 @@ data class UpdateProfileResponse(
     @SerializedName("member_id")
     val memberId: String? = null,
 
+    @SerializedName("account_type")
+    val accountType: String? = null,
+
     @SerializedName("name")
     val name: String,
 
@@ -211,6 +244,36 @@ data class UpdateProfileResponse(
 
     @SerializedName("photo")
     val photo: String? = null
+)
+
+data class GoogleAuthRequest(
+    @SerializedName("id_token")
+    val idToken: String
+)
+
+data class MembershipRequest(
+    @SerializedName("phone")
+    val phone: String,
+
+    @SerializedName("address")
+    val address: String,
+
+    @SerializedName("type")
+    val type: String,
+
+    @SerializedName("identity_card")
+    val identityCard: String? = null
+)
+
+data class MembershipRequestResponse(
+    @SerializedName("status")
+    val status: String,
+
+    @SerializedName("account_type")
+    val accountType: String,
+
+    @SerializedName("membership_contact_email")
+    val membershipContactEmail: String? = null
 )
 
 /**

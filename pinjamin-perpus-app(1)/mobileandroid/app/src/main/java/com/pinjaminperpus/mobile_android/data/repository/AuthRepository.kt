@@ -39,6 +39,8 @@ class AuthRepository(
     fun getMemberAddress(): Flow<String?> = authPreferences.getMemberAddress()
     fun getMemberType(): Flow<String?> = authPreferences.getMemberType()
     fun getMemberStatus(): Flow<String?> = authPreferences.getMemberStatus()
+    fun getAccountType(): Flow<String?> = authPreferences.getAccountType()
+    fun canUseMemberFeatures(): Flow<Boolean> = authPreferences.canUseMemberFeatures()
 
     // ==================== LOGIN ====================
 
@@ -74,6 +76,8 @@ class AuthRepository(
                         address = member.address,
                         type = member.type,
                         status = member.status,
+                        accountType = member.accountType,
+                        canUseMemberFeatures = member.canUseMemberFeatures,
                         photo = member.photo,
                         fines = member.fines
                     )
@@ -102,9 +106,9 @@ class AuthRepository(
         name: String,
         email: String,
         password: String,
-        phone: String,
-        address: String,
-        type: String
+        phone: String? = null,
+        address: String? = null,
+        type: String? = null
     ): Result<RegisterResponse> {
         return try {
             val request = RegisterRequest(
@@ -124,6 +128,46 @@ class AuthRepository(
                     Result.success(body.data)
                 } else {
                     Result.failure(Exception(body?.message ?: "Registrasi gagal"))
+                }
+            } else {
+                val errorMessage = parseErrorMessage(response)
+                Result.failure(Exception(errorMessage))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server. Periksa koneksi internet Anda."))
+        }
+    }
+
+    suspend fun loginWithGoogle(idToken: String): Result<LoginResponse> {
+        return try {
+            val response = apiService.googleAuth(GoogleAuthRequest(idToken))
+
+            if (response.isSuccessful) {
+                val body = response.body()
+                if (body != null && body.success && body.data != null) {
+                    val loginData = body.data
+
+                    authPreferences.saveAuthToken(loginData.token)
+
+                    val member = loginData.member
+                    authPreferences.saveMemberData(
+                        id = member.id,
+                        memberCode = member.memberId,
+                        name = member.name,
+                        email = member.email,
+                        phone = member.phone,
+                        address = member.address,
+                        type = member.type,
+                        status = member.status,
+                        accountType = member.accountType,
+                        canUseMemberFeatures = member.canUseMemberFeatures,
+                        photo = member.photo,
+                        fines = member.fines
+                    )
+
+                    Result.success(loginData)
+                } else {
+                    Result.failure(Exception(body?.message ?: "Login Google gagal"))
                 }
             } else {
                 val errorMessage = parseErrorMessage(response)
@@ -181,6 +225,8 @@ class AuthRepository(
                         address = profile.address,
                         type = profile.type,
                         status = profile.status,
+                        accountType = profile.accountType,
+                        canUseMemberFeatures = profile.canUseMemberFeatures,
                         photo = profile.photo,
                         fines = profile.fines
                     )
@@ -239,6 +285,8 @@ class AuthRepository(
                         address = updated.address,
                         type = null,
                         status = null,
+                        accountType = updated.accountType,
+                        canUseMemberFeatures = false,
                         photo = updated.photo,
                         fines = 0
                     )
@@ -280,6 +328,39 @@ class AuthRepository(
                     Result.success(Unit)
                 } else {
                     Result.failure(Exception(body?.message ?: "Gagal mengubah password"))
+                }
+            } else {
+                val errorMessage = parseErrorMessage(response)
+                Result.failure(Exception(errorMessage))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server. Periksa koneksi internet Anda."))
+        }
+    }
+
+    suspend fun requestMembership(
+        phone: String,
+        address: String,
+        type: String,
+        identityCard: String? = null
+    ): Result<MembershipRequestResponse> {
+        return try {
+            val response = apiService.requestMembership(
+                MembershipRequest(
+                    phone = phone,
+                    address = address,
+                    type = type,
+                    identityCard = identityCard
+                )
+            )
+
+            if (response.isSuccessful) {
+                val body = response.body()
+                if (body != null && body.success && body.data != null) {
+                    fetchProfile()
+                    Result.success(body.data)
+                } else {
+                    Result.failure(Exception(body?.message ?: "Gagal mengirim pengajuan member"))
                 }
             } else {
                 val errorMessage = parseErrorMessage(response)

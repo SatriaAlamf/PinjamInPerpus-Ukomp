@@ -4,10 +4,11 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Member;
-use App\Models\Notification;
 use App\Traits\ApiResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 class MemberAuthController extends Controller
 {
@@ -22,32 +23,119 @@ class MemberAuthController extends Controller
             'name' => 'required|string|max:255',
             'email' => 'required|email|unique:members,email',
             'password' => 'required|string|min:6',
-            'phone' => 'required|string|max:20',
-            'address' => 'required|string',
-            'type' => 'required|in:Siswa,Mahasiswa,Dosen,Umum',
+            'phone' => 'nullable|string|max:20',
+            'address' => 'nullable|string',
+            'type' => 'nullable|in:Siswa,Mahasiswa,Dosen,Umum',
             'photo' => 'nullable|string',
             'identity_card' => 'nullable|string',
         ]);
 
+        $requestedAsMember = filled($request->type)
+            && filled($request->phone)
+            && filled($request->address);
+
+        $accountType = $requestedAsMember ? 'member' : 'guest';
+        $status = $requestedAsMember ? 'pending' : 'active';
+
         $member = Member::create([
             'member_id' => null,
+            'account_type' => $accountType,
             'name' => $request->name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
             'phone' => $request->phone,
             'address' => $request->address,
             'type' => $request->type,
-            'status' => 'pending',
+            'status' => $status,
             'photo' => $request->photo,
             'identity_card' => $request->identity_card,
+            'membership_requested_at' => $requestedAsMember ? now() : null,
         ]);
+
+        $message = $requestedAsMember
+            ? 'Registrasi berhasil! Permintaan member Anda sedang menunggu persetujuan admin.'
+            : 'Registrasi berhasil! Anda bisa langsung masuk sebagai pengguna umum dan mengajukan member dari profil.';
 
         return $this->createdResponse([
             'member_id' => $member->member_id,
             'name' => $member->name,
             'email' => $member->email,
             'status' => $member->status,
-        ], 'Registrasi berhasil! Akun Anda sedang menunggu persetujuan admin.');
+            'account_type' => $member->account_type,
+            'can_use_member_features' => $member->canUseMemberFeatures(),
+        ], $message);
+    }
+
+    /**
+     * Google login/register for mobile users
+     */
+    public function googleAuth(Request $request)
+    {
+        $request->validate([
+            'id_token' => 'required|string',
+        ]);
+
+        $googleResponse = Http::timeout(10)
+            ->get('https://oauth2.googleapis.com/tokeninfo', [
+                'id_token' => $request->id_token,
+            ]);
+
+        if (!$googleResponse->ok()) {
+            return $this->errorResponse('Token Google tidak valid', 401);
+        }
+
+        $googleData = $googleResponse->json();
+
+        $clientId = env('GOOGLE_CLIENT_ID');
+        if ($clientId && ($googleData['aud'] ?? null) !== $clientId) {
+            return $this->errorResponse('Token Google tidak sesuai dengan aplikasi', 401);
+        }
+
+        if (($googleData['email_verified'] ?? 'false') !== 'true') {
+            return $this->errorResponse('Email Google belum terverifikasi', 422);
+        }
+
+        $email = $googleData['email'] ?? null;
+        $googleId = $googleData['sub'] ?? null;
+
+        if (!$email || !$googleId) {
+            return $this->errorResponse('Data akun Google tidak lengkap', 422);
+        }
+
+        $member = Member::where('google_id', $googleId)
+            ->orWhere('email', $email)
+            ->first();
+
+        if (!$member) {
+            $member = Member::create([
+                'member_id' => null,
+                'account_type' => 'guest',
+                'name' => $googleData['name'] ?? 'Pengguna Google',
+                'email' => $email,
+                'google_id' => $googleId,
+                'password' => Hash::make(Str::random(40)),
+                'photo' => $googleData['picture'] ?? null,
+                'status' => 'active',
+            ]);
+        } else {
+            $member->update([
+                'google_id' => $member->google_id ?: $googleId,
+                'photo' => $member->photo ?: ($googleData['picture'] ?? null),
+                'name' => $member->name ?: ($googleData['name'] ?? 'Pengguna Google'),
+            ]);
+        }
+
+        if ($member->status === 'blocked') {
+            return $this->errorResponse('Akun Anda telah diblokir. Hubungi admin untuk informasi lebih lanjut.', 403);
+        }
+
+        $member->tokens()->delete();
+        $token = $member->createToken('member-token')->plainTextToken;
+
+        return $this->successResponse([
+            'token' => $token,
+            'member' => $this->memberPayload($member->fresh()),
+        ], 'Login Google berhasil');
     }
 
     /**
@@ -66,10 +154,6 @@ class MemberAuthController extends Controller
             return $this->errorResponse('Email atau password salah', 401);
         }
 
-        if ($member->status === 'pending') {
-            return $this->errorResponse('Akun Anda masih menunggu persetujuan admin', 403);
-        }
-
         if ($member->status === 'blocked') {
             return $this->errorResponse('Akun Anda telah diblokir. Hubungi admin untuk informasi lebih lanjut.', 403);
         }
@@ -82,19 +166,7 @@ class MemberAuthController extends Controller
 
         return $this->successResponse([
             'token' => $token,
-            'member' => [
-                'id' => $member->id,
-                'member_id' => $member->member_id,
-                'name' => $member->name,
-                'email' => $member->email,
-                'phone' => $member->phone,
-                'address' => $member->address,
-                'type' => $member->type,
-                'status' => $member->status,
-                'photo' => $member->photo,
-                'fines' => $member->fines,
-                'active_borrowings_count' => $member->active_borrowings_count,
-            ],
+            'member' => $this->memberPayload($member),
         ], 'Login berhasil');
     }
 
@@ -121,16 +193,7 @@ class MemberAuthController extends Controller
         $totalFinesPaid = $member->borrowings()->where('status', 'returned')->sum('fine');
 
         return $this->successResponse([
-            'id' => $member->id,
-            'member_id' => $member->member_id,
-            'name' => $member->name,
-            'email' => $member->email,
-            'phone' => $member->phone,
-            'address' => $member->address,
-            'type' => $member->type,
-            'status' => $member->status,
-            'photo' => $member->photo,
-            'fines' => $member->fines,
+            ...$this->memberPayload($member),
             'statistics' => [
                 'total_borrowed' => $totalBorrowed,
                 'current_borrowing' => $currentBorrowing,
@@ -139,6 +202,50 @@ class MemberAuthController extends Controller
                 'borrow_duration' => $member->getBorrowDuration(),
             ],
         ]);
+    }
+
+    /**
+     * Submit membership request from guest account
+     */
+    public function requestMembership(Request $request)
+    {
+        $member = $request->user();
+
+        if ($member->canUseMemberFeatures()) {
+            return $this->errorResponse('Akun Anda sudah menjadi member aktif', 422);
+        }
+
+        if ($member->isMembershipPending()) {
+            return $this->errorResponse('Permintaan member Anda sedang diproses admin', 422);
+        }
+
+        $request->validate([
+            'phone' => 'required|string|max:20',
+            'address' => 'required|string',
+            'type' => 'required|in:Siswa,Mahasiswa,Dosen,Umum',
+            'identity_card' => 'nullable|string',
+        ]);
+
+        $contactEmail = $member->email;
+
+        $member->update([
+            'account_type' => 'member',
+            'status' => 'pending',
+            'member_id' => null,
+            'phone' => $request->phone,
+            'address' => $request->address,
+            'type' => $request->type,
+            'identity_card' => $request->identity_card,
+            'membership_contact_email' => $contactEmail,
+            'membership_requested_at' => now(),
+            'membership_rejection_reason' => null,
+        ]);
+
+        return $this->successResponse([
+            'status' => $member->status,
+            'account_type' => $member->account_type,
+            'membership_contact_email' => $member->membership_contact_email,
+        ], 'Permintaan menjadi member berhasil dikirim. Mohon tunggu persetujuan admin.');
     }
 
     /**
@@ -164,6 +271,7 @@ class MemberAuthController extends Controller
             'email' => $member->email,
             'phone' => $member->phone,
             'address' => $member->address,
+            'account_type' => $member->account_type,
             'photo' => $member->photo,
         ], 'Profil berhasil diperbarui');
     }
@@ -189,5 +297,29 @@ class MemberAuthController extends Controller
         ]);
 
         return $this->successResponse(null, 'Password berhasil diubah');
+    }
+
+    /**
+     * Shared member response payload
+     */
+    private function memberPayload(Member $member): array
+    {
+        return [
+            'id' => $member->id,
+            'member_id' => $member->member_id,
+            'account_type' => $member->account_type,
+            'can_use_member_features' => $member->canUseMemberFeatures(),
+            'name' => $member->name,
+            'email' => $member->email,
+            'phone' => $member->phone,
+            'address' => $member->address,
+            'type' => $member->type,
+            'status' => $member->status,
+            'photo' => $member->photo,
+            'fines' => $member->fines,
+            'active_borrowings_count' => $member->active_borrowings_count,
+            'membership_contact_email' => $member->membership_contact_email,
+            'membership_rejection_reason' => $member->membership_rejection_reason,
+        ];
     }
 }

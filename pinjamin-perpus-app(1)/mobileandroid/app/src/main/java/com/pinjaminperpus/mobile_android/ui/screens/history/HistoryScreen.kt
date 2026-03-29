@@ -22,11 +22,13 @@ import com.pinjaminperpus.mobile_android.data.remote.ApiConfig
 import com.pinjaminperpus.mobile_android.data.remote.response.BorrowingResponse
 import com.pinjaminperpus.mobile_android.ui.components.BookCoverImage
 import com.pinjaminperpus.mobile_android.ui.theme.*
+import com.pinjaminperpus.mobile_android.ui.viewmodel.AuthViewModel
 import com.pinjaminperpus.mobile_android.ui.viewmodel.BorrowingViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(
+    authViewModel: AuthViewModel,
     borrowingViewModel: BorrowingViewModel,
     onNotificationClick: () -> Unit,
     onReturnClick: (String) -> Unit,
@@ -52,12 +54,16 @@ fun HistoryScreen(
     val isProcessing by borrowingViewModel.isProcessing.collectAsState()
     val error by borrowingViewModel.error.collectAsState()
     val successMessage by borrowingViewModel.successMessage.collectAsState()
+    val canUseMemberFeatures by authViewModel.canUseMemberFeatures.collectAsState()
+    var showMemberRequiredDialog by remember { mutableStateOf(false) }
 
     // Load data on first composition
-    LaunchedEffect(Unit) {
-        borrowingViewModel.loadActiveBorrowings()
-        borrowingViewModel.loadHistory(refresh = true)
-        borrowingViewModel.loadStatistics()
+    LaunchedEffect(canUseMemberFeatures) {
+        if (canUseMemberFeatures) {
+            borrowingViewModel.loadActiveBorrowings()
+            borrowingViewModel.loadHistory(refresh = true)
+            borrowingViewModel.loadStatistics()
+        }
     }
 
     // Show success snackbar
@@ -189,6 +195,14 @@ fun HistoryScreen(
 
             when (selectedTab) {
                 0 -> {
+                    if (!canUseMemberFeatures) {
+                        EmptyState(
+                            message = "Fitur riwayat & transaksi hanya untuk member aktif. Ajukan member dari halaman profil.",
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        return@Column
+                    }
+
                     // Outstanding Fines Banner
                     if ((statistics?.outstandingFines ?: 0) > 0) {
                         Surface(
@@ -265,6 +279,14 @@ fun HistoryScreen(
                     }
                 }
                 1 -> {
+                    if (!canUseMemberFeatures) {
+                        EmptyState(
+                            message = "Fitur riwayat selesai hanya untuk member aktif.",
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        return@Column
+                    }
+
                     if (isLoadingHistory && historyBorrowings.isEmpty()) {
                         LoadingState()
                     } else {
@@ -281,7 +303,13 @@ fun HistoryScreen(
 
     // QR Scan FAB
     FloatingActionButton(
-        onClick = onQrScanClick,
+        onClick = {
+            if (!canUseMemberFeatures) {
+                showMemberRequiredDialog = true
+            } else {
+                onQrScanClick()
+            }
+        },
         containerColor = Primary,
         contentColor = Color.White,
         shape = RoundedCornerShape(16.dp),
@@ -297,6 +325,19 @@ fun HistoryScreen(
         )
     }
     } // Box end
+
+    if (showMemberRequiredDialog) {
+        AlertDialog(
+            onDismissRequest = { showMemberRequiredDialog = false },
+            title = { Text("Perlu Menjadi Member") },
+            text = { Text("Fitur ini hanya tersedia untuk member aktif. Silakan ajukan member pada halaman profil.") },
+            confirmButton = {
+                TextButton(onClick = { showMemberRequiredDialog = false }) {
+                    Text("Mengerti")
+                }
+            }
+        )
+    }
 
     // Return confirmation dialog
     if (showReturnConfirmDialog && returnBorrowingId != null) {

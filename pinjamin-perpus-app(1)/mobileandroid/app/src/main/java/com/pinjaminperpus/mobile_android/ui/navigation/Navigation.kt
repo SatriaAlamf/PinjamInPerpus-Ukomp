@@ -233,6 +233,7 @@ fun PinjamInNavigation(
             composable(Screen.History.route) {
                 val borrowingViewModel: BorrowingViewModel = viewModel()
                 HistoryScreen(
+                    authViewModel = authViewModel,
                     borrowingViewModel = borrowingViewModel,
                     onNotificationClick = {
                         navController.navigate(Screen.Notification.route)
@@ -324,6 +325,7 @@ fun PinjamInNavigation(
                 val bookDetailViewModel: BookDetailViewModel = viewModel()
                 BookDetailScreen(
                     bookId = bookId,
+                    authViewModel = authViewModel,
                     bookDetailViewModel = bookDetailViewModel,
                     onBackClick = {
                         navController.popBackStack()

@@ -15,8 +15,10 @@ class Member extends Authenticatable
      */
     protected $fillable = [
         'member_id',
+        'account_type',
         'name',
         'email',
+        'google_id',
         'password',
         'phone',
         'address',
@@ -24,6 +26,9 @@ class Member extends Authenticatable
         'status',
         'photo',
         'identity_card',
+        'membership_contact_email',
+        'membership_requested_at',
+        'membership_rejection_reason',
         'fines',
         'fcm_token',
         'device_type',
@@ -47,7 +52,28 @@ class Member extends Authenticatable
             'password' => 'hashed',
             'fines' => 'integer',
             'fcm_token_updated_at' => 'datetime',
+            'membership_requested_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Check whether account can use member-only features
+     */
+    public function canUseMemberFeatures(): bool
+    {
+        return $this->account_type === 'member'
+            && $this->status === 'active'
+            && !empty($this->member_id)
+            && !empty($this->type);
+    }
+
+    /**
+     * Check whether account is currently requesting membership
+     */
+    public function isMembershipPending(): bool
+    {
+        return $this->account_type === 'member'
+            && $this->status === 'pending';
     }
 
     /**
@@ -136,6 +162,24 @@ class Member extends Authenticatable
     public function scopeActive($query)
     {
         return $query->where('status', 'active');
+    }
+
+    /**
+     * Scope for active member accounts only (approved memberships)
+     */
+    public function scopeApprovedMembers($query)
+    {
+        return $query->where('account_type', 'member')
+            ->where('status', 'active')
+            ->whereNotNull('member_id');
+    }
+
+    /**
+     * Scope for guest accounts
+     */
+    public function scopeGuests($query)
+    {
+        return $query->where('account_type', 'guest');
     }
 
     /**

@@ -325,7 +325,7 @@ class CatalogController extends Controller
             ->orderBy('borrowings_count', 'desc')
             ->take($limit)
             ->get()
-            ->map(function ($book) {
+            ->map(function (Book $book) {
                 return array_merge($book->toArray(), [
                     'available_stock' => $book->available_stock,
                     'average_rating' => $book->average_rating,
@@ -346,7 +346,7 @@ class CatalogController extends Controller
             ->orderBy('created_at', 'desc')
             ->take($limit)
             ->get()
-            ->map(function ($book) {
+            ->map(function (Book $book) {
                 return array_merge($book->toArray(), [
                     'available_stock' => $book->available_stock,
                     'average_rating' => $book->average_rating,
@@ -396,7 +396,7 @@ class CatalogController extends Controller
             ->orderBy('borrowings_count', 'desc')
             ->take($limit)
             ->get()
-            ->map(function ($book) {
+            ->map(function (Book $book) {
                 return array_merge($book->toArray(), [
                     'available_stock' => $book->available_stock,
                     'average_rating' => $book->average_rating,
@@ -414,7 +414,7 @@ class CatalogController extends Controller
                 ->orderBy('borrowings_count', 'desc')
                 ->take($limit - $books->count())
                 ->get()
-                ->map(function ($book) {
+                ->map(function (Book $book) {
                     return array_merge($book->toArray(), [
                         'available_stock' => $book->available_stock,
                         'average_rating' => $book->average_rating,
@@ -425,5 +425,45 @@ class CatalogController extends Controller
         }
 
         return $this->successResponse($books);
+    }
+
+    /**
+     * Provide lightweight book updates for near realtime mobile sync.
+     */
+    public function syncUpdates(Request $request)
+    {
+        $request->validate([
+            'since' => 'nullable|date',
+            'limit' => 'nullable|integer|min:1|max:200',
+        ]);
+
+        $limit = (int) $request->get('limit', 100);
+        $since = $request->get('since');
+
+        $query = Book::with('category:id,name')
+            ->select(['id', 'title', 'cover', 'category_id', 'updated_at'])
+            ->orderBy('updated_at', 'desc');
+
+        if ($since) {
+            $query->where('updated_at', '>', $since);
+        }
+
+        $books = $query->take($limit)->get()->map(function ($book) {
+            return [
+                'id' => $book->id,
+                'title' => $book->title,
+                'cover' => $book->cover,
+                'category_id' => $book->category_id,
+                'category' => $book->category,
+                'updated_at' => optional($book->updated_at)->toISOString(),
+            ];
+        });
+
+        return $this->successResponse([
+            'server_time' => now()->toISOString(),
+            'since' => $since,
+            'count' => $books->count(),
+            'books' => $books,
+        ]);
     }
 }

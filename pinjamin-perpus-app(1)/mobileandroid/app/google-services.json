@@ -1,4 +1,4 @@
-  {
+{
   "project_info": {
     "project_number": "923980160342",
     "project_id": "pinjaminperpus",
@@ -12,7 +12,20 @@
           "package_name": "com.pinjaminperpus.mobile_android"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "923980160342-9sdbr022qh2k3aub23ns3jpc0ud05bpg.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.pinjaminperpus.mobile_android",
+            "certificate_hash": "82503cb75d9c6daea47e8d66216e3605b7d6e222"
+          }
+        },
+        {
+          "client_id": "923980160342-ma9hm8el5bl6c1reb3rkkio5v1aopmv9.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyBFl8zNyb02JQo3vzXLZTBR_VSNV4CpzWg"
@@ -20,7 +33,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "923980160342-ma9hm8el5bl6c1reb3rkkio5v1aopmv9.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

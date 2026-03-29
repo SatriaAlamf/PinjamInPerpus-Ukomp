@@ -1,6 +1,7 @@
 package com.pinjaminperpus.mobile_android.data.remote.response
 
 import com.google.gson.annotations.SerializedName
+import java.net.URI
 
 // ==================== BORROWING ====================
 
@@ -116,10 +117,50 @@ data class BorrowingResponse(
      * Get book cover URL for display
      */
     fun getBookCoverUrl(baseUrl: String): String? {
-        val cover = book?.cover
-        if (cover.isNullOrEmpty()) return null
-        if (cover.startsWith("http")) return cover
-        return "${baseUrl}storage/$cover"
+        val value = book?.cover?.trim().orEmpty()
+        if (value.isEmpty()) return null
+
+        val normalizedBase = if (baseUrl.endsWith("/")) baseUrl else "$baseUrl/"
+
+        if (value.startsWith("http", ignoreCase = true)) {
+            return try {
+                val source = URI(value)
+                val sourceHost = source.host?.lowercase()
+                val shouldRewrite = isLocalOrPrivateHost(sourceHost)
+
+                if (!shouldRewrite) {
+                    value
+                } else {
+                    val baseUri = URI(normalizedBase)
+                    val path = source.rawPath ?: ""
+                    val query = source.rawQuery?.let { "?$it" } ?: ""
+                    "${baseUri.scheme}://${baseUri.host}${if (baseUri.port != -1) ":${baseUri.port}" else ""}$path$query"
+                }
+            } catch (_: Exception) {
+                value
+            }
+        }
+
+        if (value.startsWith("/storage/")) {
+            return normalizedBase + value.trimStart('/')
+        }
+
+        if (value.startsWith("storage/")) {
+            return normalizedBase + value
+        }
+
+        return normalizedBase + "storage/" + value.trimStart('/')
+    }
+
+    private fun isLocalOrPrivateHost(host: String?): Boolean {
+        if (host.isNullOrBlank()) return false
+        if (host == "localhost" || host == "127.0.0.1" || host == "10.0.2.2") return true
+
+        val isPrivate10 = host.startsWith("10.")
+        val isPrivate192 = host.startsWith("192.168.")
+        val isPrivate172 = host.matches(Regex("^172\\.(1[6-9]|2\\d|3[0-1])\\..*"))
+
+        return isPrivate10 || isPrivate192 || isPrivate172
     }
 
     /**

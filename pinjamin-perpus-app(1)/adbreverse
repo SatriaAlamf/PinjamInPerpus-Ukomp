@@ -1,2 +1,1 @@
-$adb = "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe"; & $adb reverse --list
-host-19 tcp:8000 tcp:8000
+$env:Path += ";C:\Users\SATRIA ALAM FAJAR\AppData\Local\Android\Sdk\platform-tools"; adb reverse tcp:8000 tcp:8000

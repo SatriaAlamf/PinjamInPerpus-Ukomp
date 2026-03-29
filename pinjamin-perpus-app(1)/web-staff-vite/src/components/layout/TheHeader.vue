@@ -101,10 +101,10 @@ const getNotifIconColor = (type?: string) => {
 
 <template>
   <header class="bg-white border-b border-gray-200 sticky top-0 z-30">
-    <div class="flex items-center justify-between px-6 py-4">
+    <div class="flex items-center justify-between gap-4 px-4 sm:px-6 py-4 min-w-0">
       <!-- Left: Breadcrumbs -->
-      <div class="flex items-center gap-2 ml-12 lg:ml-0">
-        <nav class="flex items-center text-sm">
+      <div class="flex items-center gap-2 ml-12 lg:ml-0 min-w-0 flex-1">
+        <nav class="flex items-center text-sm min-w-0 overflow-x-auto whitespace-nowrap scrollbar-thin">
           <router-link to="/dashboard" class="text-gray-500 hover:text-primary-600 transition-colors">
             Beranda
           </router-link>
@@ -123,7 +123,7 @@ const getNotifIconColor = (type?: string) => {
       </div>
 
       <!-- Right: Search, Notifications, Profile -->
-      <div class="flex items-center gap-4">
+      <div class="flex items-center gap-2 sm:gap-4 shrink-0">
         <!-- Search -->
         <div class="relative hidden md:block">
           <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />

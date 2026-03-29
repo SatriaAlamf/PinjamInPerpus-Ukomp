@@ -1,5 +1,6 @@
 package com.pinjaminperpus.mobile_android.ui.screens.profile
 
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,6 +29,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInOptions
+import com.pinjaminperpus.mobile_android.R
 import com.pinjaminperpus.mobile_android.ui.components.LogoutConfirmationDialog
 import com.pinjaminperpus.mobile_android.ui.components.QrCodeDisplay
 import com.pinjaminperpus.mobile_android.ui.theme.*
@@ -46,16 +50,37 @@ fun ProfileScreen(
 ) {
     var showLogoutDialog by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
+    val context = LocalContext.current
+    val webClientId = remember { context.getString(R.string.google_web_client_id).trim() }
+    val googleSignInClient = remember {
+        val gsoBuilder = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+            .requestEmail()
+
+        if (webClientId.isNotEmpty()) {
+            gsoBuilder.requestIdToken(webClientId)
+        }
+
+        GoogleSignIn.getClient(context, gsoBuilder.build())
+    }
 
     // Observe member data from AuthViewModel - matches web-staff authStore.staff
     val memberName by authViewModel.memberName.collectAsState()
     val memberEmail by authViewModel.memberEmail.collectAsState()
     val memberCode by authViewModel.memberCode.collectAsState()
     val memberPhoto by authViewModel.memberPhoto.collectAsState()
+    val memberPhone by authViewModel.memberPhone.collectAsState()
+    val memberAddress by authViewModel.memberAddress.collectAsState()
     val memberType by authViewModel.memberType.collectAsState()
     val memberStatus by authViewModel.memberStatus.collectAsState()
+    val accountType by authViewModel.accountType.collectAsState()
+    val canUseMemberFeatures by authViewModel.canUseMemberFeatures.collectAsState()
     val profile by authViewModel.profile.collectAsState()
     val loading by authViewModel.loading.collectAsState()
+
+    var showRequestMemberDialog by remember { mutableStateOf(false) }
+    var requestPhone by remember { mutableStateOf("") }
+    var requestAddress by remember { mutableStateOf("") }
+    var requestType by remember { mutableStateOf("Umum") }
 
     // Fetch profile on first load
     LaunchedEffect(Unit) {
@@ -66,6 +91,7 @@ fun ProfileScreen(
     val displayEmail = memberEmail ?: ""
     val displayMemberCode = memberCode ?: "-"
     val statistics = profile?.statistics
+    val isPendingMembership = accountType == "member" && memberStatus == "pending"
 
     var isRefreshing by remember { mutableStateOf(false) }
     LaunchedEffect(loading) {
@@ -198,7 +224,7 @@ fun ProfileScreen(
                             ) {
                                 Icon(
                                     imageVector = when (memberStatus) {
-                                        "active" -> Icons.Default.Verified
+                                        "active" -> if (canUseMemberFeatures) Icons.Default.Verified else Icons.Default.Person
                                         "pending" -> Icons.Default.Schedule
                                         "blocked" -> Icons.Default.Block
                                         else -> Icons.Default.Verified
@@ -209,8 +235,8 @@ fun ProfileScreen(
                                 )
                                 Text(
                                     text = when (memberStatus) {
-                                        "active" -> "Member Aktif"
-                                        "pending" -> "Menunggu Persetujuan"
+                                        "active" -> if (canUseMemberFeatures) "Member Aktif" else "Pengguna Umum"
+                                        "pending" -> if (isPendingMembership) "Pengajuan Member" else "Menunggu Persetujuan"
                                         "blocked" -> "Diblokir"
                                         else -> "Member"
                                     },
@@ -222,7 +248,7 @@ fun ProfileScreen(
                         }
 
                         // Type Badge
-                        if (!memberType.isNullOrEmpty()) {
+                        if (!memberType.isNullOrEmpty() && (canUseMemberFeatures || isPendingMembership)) {
                             Surface(
                                 shape = RoundedCornerShape(50),
                                 color = Color.White.copy(alpha = 0.15f),
@@ -403,122 +429,177 @@ fun ProfileScreen(
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
-            // Membership Card
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-            ) {
-                Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+            if (canUseMemberFeatures) {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Kartu Anggota Digital",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+
+                            Icon(
+                                imageVector = Icons.Default.CreditCard,
+                                contentDescription = null,
+                                tint = Primary
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color.White)
+                                .padding(20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val qrContent = remember(displayMemberCode, displayName, displayEmail) {
+                                    org.json.JSONObject().apply {
+                                        put("type", "member")
+                                        put("member_id", displayMemberCode)
+                                        put("name", displayName)
+                                        put("email", displayEmail)
+                                    }.toString()
+                                }
+
+                                QrCodeDisplay(
+                                    content = qrContent,
+                                    size = 180.dp
+                                )
+
+                                Text(
+                                    text = displayMemberCode,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Primary,
+                                    letterSpacing = 2.sp
+                                )
+                            }
+                        }
+
+                        if (statistics != null) {
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Durasi Pinjam",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "${statistics.borrowDuration} hari",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Total Denda Dibayar",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = "Rp ${statistics.totalFinesPaid}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (statistics.totalFinesPaid > 0) Error else Success
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "Tunjukkan QR Code ini untuk peminjaman buku di perpustakaan",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            } else {
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "Kartu Anggota Digital",
+                            text = if (isPendingMembership) "Pengajuan Member Sedang Diproses" else "Jadi Member untuk Akses Fitur Peminjaman",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
-
-                        Icon(
-                            imageVector = Icons.Default.CreditCard,
-                            contentDescription = null,
-                            tint = Primary
+                        Text(
+                            text = if (isPendingMembership) {
+                                "Permintaan Anda sedang ditinjau admin. Anda tetap bisa melihat katalog sementara menunggu persetujuan."
+                            } else {
+                                "Akun Anda saat ini mode lihat-lihat. Ajukan member untuk mulai pinjam buku, ulas, dan favorit."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
 
-                    // QR Code with border - Real QR Code
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color.White)
-                            .padding(20.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            // Build QR content JSON matching web-staff format
-                            val qrContent = remember(displayMemberCode, displayName, displayEmail) {
-                                org.json.JSONObject().apply {
-                                    put("type", "member")
-                                    put("member_id", displayMemberCode)
-                                    put("name", displayName)
-                                    put("email", displayEmail)
-                                }.toString()
+                        if (!profile?.membershipRejectionReason.isNullOrBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Error.copy(alpha = 0.1f)
+                            ) {
+                                Text(
+                                    text = "Alasan penolakan terakhir: ${profile?.membershipRejectionReason}",
+                                    modifier = Modifier.padding(10.dp),
+                                    color = Error,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
                             }
+                        }
 
-                            QrCodeDisplay(
-                                content = qrContent,
-                                size = 180.dp
-                            )
-
-                            Text(
-                                text = displayMemberCode,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = Primary,
-                                letterSpacing = 2.sp
-                            )
+                        Button(
+                            onClick = {
+                                requestPhone = memberPhone ?: ""
+                                requestAddress = memberAddress ?: ""
+                                requestType = memberType ?: "Umum"
+                                showRequestMemberDialog = true
+                            },
+                            enabled = !isPendingMembership,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Primary)
+                        ) {
+                            Text(if (isPendingMembership) "Menunggu Persetujuan" else "Ajukan Menjadi Member")
                         }
                     }
-
-                    // Info rows
-                    if (statistics != null) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Durasi Pinjam",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "${statistics.borrowDuration} hari",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Total Denda Dibayar",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Text(
-                                text = "Rp ${statistics.totalFinesPaid}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (statistics.totalFinesPaid > 0) Error else Success
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "Tunjukkan QR Code ini untuk peminjaman buku di perpustakaan",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    )
                 }
             }
  
@@ -646,12 +727,99 @@ fun ProfileScreen(
         } // PullToRefreshBox end
     }
 
+    if (showRequestMemberDialog) {
+        AlertDialog(
+            onDismissRequest = { showRequestMemberDialog = false },
+            title = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "Ajukan Menjadi Member",
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Lengkapi data berikut untuk mengaktifkan fitur peminjaman, ulasan, dan favorit.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = requestPhone,
+                        onValueChange = { requestPhone = it },
+                        label = { Text("Nomor HP") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Phone, contentDescription = null)
+                        },
+                        placeholder = { Text("Contoh: 081234567890") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = requestAddress,
+                        onValueChange = { requestAddress = it },
+                        label = { Text("Alamat") },
+                        leadingIcon = {
+                            Icon(Icons.Default.Home, contentDescription = null)
+                        },
+                        placeholder = { Text("Alamat domisili saat ini") },
+                        minLines = 2,
+                        maxLines = 3
+                    )
+
+                    Text(
+                        text = "Tipe Member:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("Siswa", "Mahasiswa", "Dosen", "Umum").forEach { typeOption ->
+                            FilterChip(
+                                selected = requestType == typeOption,
+                                onClick = { requestType = typeOption },
+                                label = { Text(typeOption) }
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "Email kontak akan menggunakan email akun Anda saat ini.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        authViewModel.requestMembership(
+                            phone = requestPhone.trim(),
+                            address = requestAddress.trim(),
+                            type = requestType
+                        )
+                        showRequestMemberDialog = false
+                    },
+                    enabled = requestPhone.isNotBlank() && requestAddress.isNotBlank() && requestType.isNotBlank()
+                ) {
+                    Text("Kirim")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showRequestMemberDialog = false }) {
+                    Text("Batal")
+                }
+            }
+        )
+    }
+
     if (showLogoutDialog) {
         LogoutConfirmationDialog(
             onConfirm = {
                 showLogoutDialog = false
-                authViewModel.logout()
-                onLogoutClick()
+                googleSignInClient.signOut().addOnCompleteListener {
+                    authViewModel.logout()
+                    onLogoutClick()
+                }
             },
             onDismiss = { showLogoutDialog = false }
         )

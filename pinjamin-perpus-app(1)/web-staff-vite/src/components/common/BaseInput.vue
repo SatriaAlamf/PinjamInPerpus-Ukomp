@@ -1,5 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useAttrs } from 'vue'
+
+defineOptions({
+  inheritAttrs: false
+})
 
 interface Props {
   modelValue: string | number
@@ -20,6 +24,8 @@ const props = withDefaults(defineProps<Props>(), {
 const emit = defineEmits<{
   'update:modelValue': [value: string | number]
 }>()
+
+const attrs = useAttrs()
 
 const inputValue = computed({
   get: () => props.modelValue,
@@ -42,6 +48,7 @@ const inputClasses = computed(() => {
     </label>
     <input
       v-model="inputValue"
+      v-bind="attrs"
       :type="type"
       :placeholder="placeholder"
       :required="required"

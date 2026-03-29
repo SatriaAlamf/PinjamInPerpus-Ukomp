@@ -19,18 +19,10 @@ class UserSeeder extends Seeder
         ]);
 
         User::create([
-            'name' => 'Budi Santoso',
+            'name' => 'Petugas Perpustakaan',
             'email' => 'staff1@perpus.com',
             'password' => Hash::make('password123'),
             'phone' => '081234567891',
-            'role' => 'staff',
-        ]);
-
-        User::create([
-            'name' => 'Siti Rahayu',
-            'email' => 'staff2@perpus.com',
-            'password' => Hash::make('password123'),
-            'phone' => '081234567892',
             'role' => 'staff',
         ]);
     }

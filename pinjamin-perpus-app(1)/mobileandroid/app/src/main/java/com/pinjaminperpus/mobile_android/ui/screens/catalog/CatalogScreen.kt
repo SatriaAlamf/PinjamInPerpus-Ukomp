@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.pinjaminperpus.mobile_android.data.remote.ApiConfig
 import com.pinjaminperpus.mobile_android.data.remote.response.BookResponse
 import com.pinjaminperpus.mobile_android.ui.components.*
 import com.pinjaminperpus.mobile_android.ui.theme.*
@@ -457,6 +458,8 @@ fun CatalogBookCard(
     modifier: Modifier = Modifier
 ) {
     val isAvailable = book.effectiveAvailable
+    val baseUrl = remember { ApiConfig.getStorageBaseUrl() }
+    val coverUrl = remember(book.cover) { book.getCoverUrl(baseUrl) }
 
     Card(
         modifier = modifier
@@ -481,7 +484,7 @@ fun CatalogBookCard(
                 contentAlignment = Alignment.Center
             ) {
                 BookCoverImage(
-                    coverUrl = book.cover,
+                    coverUrl = coverUrl,
                     bookTitle = book.title,
                     modifier = Modifier.fillMaxSize(),
                     cornerRadius = 12.dp

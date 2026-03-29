@@ -3,6 +3,7 @@ package com.pinjaminperpus.mobile_android.data.local
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -35,6 +36,8 @@ class AuthPreferences(private val context: Context) {
         private val MEMBER_ADDRESS = stringPreferencesKey("member_address")
         private val MEMBER_TYPE = stringPreferencesKey("member_type")
         private val MEMBER_STATUS = stringPreferencesKey("member_status")
+        private val ACCOUNT_TYPE = stringPreferencesKey("account_type")
+        private val CAN_USE_MEMBER_FEATURES = booleanPreferencesKey("can_use_member_features")
         private val MEMBER_PHOTO = stringPreferencesKey("member_photo")
         private val MEMBER_FINES = intPreferencesKey("member_fines")
         private val FCM_TOKEN = stringPreferencesKey("fcm_token")
@@ -77,6 +80,8 @@ class AuthPreferences(private val context: Context) {
         address: String?,
         type: String?,
         status: String?,
+        accountType: String?,
+        canUseMemberFeatures: Boolean,
         photo: String?,
         fines: Int
     ) {
@@ -89,6 +94,8 @@ class AuthPreferences(private val context: Context) {
             address?.let { preferences[MEMBER_ADDRESS] = it }
             type?.let { preferences[MEMBER_TYPE] = it }
             status?.let { preferences[MEMBER_STATUS] = it }
+            accountType?.let { preferences[ACCOUNT_TYPE] = it }
+            preferences[CAN_USE_MEMBER_FEATURES] = canUseMemberFeatures
             photo?.let { preferences[MEMBER_PHOTO] = it }
             preferences[MEMBER_FINES] = fines
         }
@@ -172,6 +179,18 @@ class AuthPreferences(private val context: Context) {
     fun getMemberStatus(): Flow<String?> {
         return context.authDataStore.data.map { preferences ->
             preferences[MEMBER_STATUS]
+        }
+    }
+
+    fun getAccountType(): Flow<String?> {
+        return context.authDataStore.data.map { preferences ->
+            preferences[ACCOUNT_TYPE]
+        }
+    }
+
+    fun canUseMemberFeatures(): Flow<Boolean> {
+        return context.authDataStore.data.map { preferences ->
+            preferences[CAN_USE_MEMBER_FEATURES] ?: false
         }
     }
 

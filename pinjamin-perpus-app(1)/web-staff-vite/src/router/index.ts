@@ -29,6 +29,16 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/BooksView.vue')
       },
       {
+        path: 'books/:id/edit',
+        name: 'BookEditor',
+        component: () => import('@/views/BookEditorView.vue')
+      },
+      {
+        path: 'media-library',
+        name: 'MediaLibrary',
+        component: () => import('@/views/MediaStorageView.vue')
+      },
+      {
         path: 'categories',
         name: 'Categories',
         component: () => import('@/views/CategoriesView.vue')
@@ -37,6 +47,11 @@ const routes: RouteRecordRaw[] = [
         path: 'members',
         name: 'Members',
         component: () => import('@/views/MembersView.vue')
+      },
+      {
+        path: 'users',
+        name: 'Users',
+        component: () => import('@/views/UsersView.vue')
       },
       {
         path: 'transactions',

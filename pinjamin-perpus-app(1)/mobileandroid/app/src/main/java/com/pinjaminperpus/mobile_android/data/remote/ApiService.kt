@@ -23,6 +23,11 @@ interface ApiService {
         @Body body: RegisterRequest
     ): Response<ApiResponse<RegisterResponse>>
 
+    @POST("member/google")
+    suspend fun googleAuth(
+        @Body body: GoogleAuthRequest
+    ): Response<ApiResponse<LoginResponse>>
+
     @POST("member/logout")
     suspend fun logout(): Response<ApiResponse<Nothing>>
 
@@ -38,6 +43,11 @@ interface ApiService {
     suspend fun changePassword(
         @Body body: ChangePasswordRequest
     ): Response<ApiResponse<Nothing>>
+
+    @POST("member/request-membership")
+    suspend fun requestMembership(
+        @Body body: MembershipRequest
+    ): Response<ApiResponse<MembershipRequestResponse>>
 
     // ==================== CATALOG (PUBLIC) ====================
 

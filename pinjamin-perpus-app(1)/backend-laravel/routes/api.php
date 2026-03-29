@@ -1,6 +1,5 @@
 <?php
 
-use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 // Staff/Admin Controllers
@@ -18,6 +17,8 @@ use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\SettingController;
 use App\Http\Controllers\Api\BannerController;
 use App\Http\Controllers\Api\ConfirmationController;
+use App\Http\Controllers\Api\UserManagementController;
+use App\Http\Controllers\Api\MediaStorageController;
 
 // Mobile Controllers
 use App\Http\Controllers\Api\Mobile\HomeController as MobileHomeController;
@@ -81,6 +82,7 @@ Route::prefix('member')->group(function () {
     // Auth routes
     Route::post('/register', [MemberAuthController::class, 'register']);
     Route::post('/login', [MemberAuthController::class, 'login']);
+    Route::post('/google', [MemberAuthController::class, 'googleAuth']);
     
     // Protected member routes
     Route::middleware('auth:sanctum')->group(function () {
@@ -88,6 +90,7 @@ Route::prefix('member')->group(function () {
         Route::get('/profile', [MemberAuthController::class, 'profile']);
         Route::put('/profile', [MemberAuthController::class, 'updateProfile']);
         Route::post('/change-password', [MemberAuthController::class, 'changePassword']);
+        Route::post('/request-membership', [MemberAuthController::class, 'requestMembership']);
 
         // FCM Token Management
         Route::post('/fcm-token', [NotificationController::class, 'updateFcmToken']);
@@ -130,6 +133,19 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('books', BookController::class)->except(['index', 'show']);
     Route::get('/books/{book}/qr-code', [BookController::class, 'qrCode']);
 
+    // Media Storage
+    Route::prefix('media')->group(function () {
+        Route::get('/folders', [MediaStorageController::class, 'folders']);
+        Route::get('/assets', [MediaStorageController::class, 'index']);
+        Route::post('/upload', [MediaStorageController::class, 'upload']);
+        Route::post('/folders', [MediaStorageController::class, 'createFolder']);
+        Route::patch('/folder/rename', [MediaStorageController::class, 'renameFolder']);
+        Route::delete('/folder', [MediaStorageController::class, 'destroyFolder']);
+        Route::post('/move', [MediaStorageController::class, 'move']);
+        Route::patch('/file/rename', [MediaStorageController::class, 'renameFile']);
+        Route::delete('/asset', [MediaStorageController::class, 'destroy']);
+    });
+
     // Members Management
     Route::prefix('members')->group(function () {
         Route::get('/', [MemberController::class, 'index']);
@@ -145,6 +161,13 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/{member}/fine-details', [MemberController::class, 'fineDetails']);
         Route::post('/{member}/reset-password', [MemberController::class, 'resetPassword']);
         Route::get('/{member}/borrowings', [MemberController::class, 'borrowings']);
+    });
+
+    // Mobile Users Management (Guest + Member Accounts)
+    Route::prefix('users')->group(function () {
+        Route::get('/', [UserManagementController::class, 'index']);
+        Route::get('/{user}', [UserManagementController::class, 'show']);
+        Route::post('/{user}/status', [UserManagementController::class, 'updateStatus']);
     });
 
     // Borrowings Management
@@ -256,6 +279,7 @@ Route::prefix('mobile')->group(function () {
         Route::post('/find-by-qr', [MobileCatalogController::class, 'findByQr']);
         Route::get('/popular', [MobileCatalogController::class, 'popular']);
         Route::get('/new-arrivals', [MobileCatalogController::class, 'newArrivals']);
+        Route::get('/sync-updates', [MobileCatalogController::class, 'syncUpdates']);
     });
     
     // Protected mobile routes
@@ -268,8 +292,8 @@ Route::prefix('mobile')->group(function () {
         // Recommendations (needs auth for personalization)
         Route::get('/catalog/recommendations', [MobileCatalogController::class, 'recommendations']);
         
-        // Borrowings
-        Route::prefix('borrowings')->group(function () {
+        // Borrowings (member only)
+        Route::middleware('active-member')->prefix('borrowings')->group(function () {
             Route::get('/', [MobileBorrowingController::class, 'index']);
             Route::get('/active', [MobileBorrowingController::class, 'active']);
             Route::get('/history', [MobileBorrowingController::class, 'history']);
@@ -281,8 +305,8 @@ Route::prefix('mobile')->group(function () {
             Route::get('/{borrowing}/extensions', [MobileBorrowingController::class, 'extensionRequests']);
         });
         
-        // Reviews (Member)
-        Route::prefix('reviews')->group(function () {
+        // Reviews (member only)
+        Route::middleware('active-member')->prefix('reviews')->group(function () {
             Route::post('/', [ReviewController::class, 'store']);
             Route::put('/{review}', [ReviewController::class, 'update']);
             Route::delete('/{review}', [ReviewController::class, 'destroy']);
@@ -298,8 +322,8 @@ Route::prefix('mobile')->group(function () {
             Route::delete('/replies/{reply}', [ReviewController::class, 'deleteReply']);
         });
         
-        // Favorites (Member)
-        Route::prefix('favorites')->group(function () {
+        // Favorites (member only)
+        Route::middleware('active-member')->prefix('favorites')->group(function () {
             Route::get('/', [MobileFavoriteController::class, 'index']);
             Route::post('/{book}/toggle', [MobileFavoriteController::class, 'toggle']);
             Route::get('/{book}/check', [MobileFavoriteController::class, 'check']);

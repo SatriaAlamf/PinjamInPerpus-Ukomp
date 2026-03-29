@@ -294,9 +294,17 @@ class QrScannerViewModel(application: Application) : AndroidViewModel(applicatio
                                     message = "Buku \"${book.book.title}\" berhasil diajukan untuk dipinjam. Silakan tunggu konfirmasi petugas."
                                 )
                             }.onFailure { e ->
+                                val rawMessage = e.message ?: "Gagal mengajukan peminjaman"
+                                val isNonMemberFailure = rawMessage.contains("member aktif", ignoreCase = true) ||
+                                    rawMessage.contains("ajukan menjadi member", ignoreCase = true)
+
                                 _scanResult.value = ScanResultState.Error(
-                                    title = "Peminjaman Gagal",
-                                    message = e.message ?: "Gagal mengajukan peminjaman"
+                                    title = if (isNonMemberFailure) "Belum Menjadi Member" else "Peminjaman Gagal",
+                                    message = if (isNonMemberFailure) {
+                                        "Akun Anda masih mode pengguna umum. Ajukan menjadi member di halaman profil untuk menggunakan peminjaman via scan QR."
+                                    } else {
+                                        rawMessage
+                                    }
                                 )
                             }
                         }

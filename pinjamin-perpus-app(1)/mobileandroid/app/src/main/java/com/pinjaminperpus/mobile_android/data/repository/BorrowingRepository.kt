@@ -176,6 +176,16 @@ class BorrowingRepository(
                 // Parse error body for validation messages
                 val errorMsg = when (response.code()) {
                     401 -> "Silakan login terlebih dahulu"
+                    403 -> {
+                        try {
+                            val errorBody = response.errorBody()?.string()
+                            val messageRegex = """"message"\s*:\s*"([^"]+)"""".toRegex()
+                            messageRegex.find(errorBody ?: "")?.groupValues?.get(1)
+                                ?: "Akses ditolak untuk fitur ini"
+                        } catch (e: Exception) {
+                            "Akses ditolak untuk fitur ini"
+                        }
+                    }
                     422 -> {
                         try {
                             val errorBody = response.errorBody()?.string()

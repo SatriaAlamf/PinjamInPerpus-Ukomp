@@ -11,6 +11,8 @@ export { default as dashboardService } from './dashboardService'
 export { default as reportService } from './reportService'
 export { default as confirmationService } from './confirmationService'
 export { default as notificationService } from './notificationService'
+export { default as userService } from './userService'
+export { default as mediaService } from './mediaService'
 
 // Export types
 export type { ApiResponse, PaginatedResponse } from './api'
@@ -25,3 +27,5 @@ export type { DashboardStats, BorrowingTrend, CategoryDistribution, RecentActivi
 export type { ReportFilters, BorrowingReport, MemberReport, BookReport } from './reportService'
 export type { ConfirmationCounts, AllConfirmations } from './confirmationService'
 export type { NotificationFilters } from './notificationService'
+export type { UserFilters, MobileUser } from './userService'
+export type { MediaFolder, MediaAsset, MediaUploadResponse } from './mediaService'

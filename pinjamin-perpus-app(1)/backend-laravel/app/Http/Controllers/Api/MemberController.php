@@ -19,7 +19,7 @@ class MemberController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Member::query();
+        $query = Member::query()->where('account_type', 'member');
 
         // Default: only show active and blocked members (not pending)
         if (!$request->has('status')) {
@@ -90,6 +90,7 @@ class MemberController extends Controller
 
         $member = Member::create([
             'member_id' => Member::generateMemberId(),
+            'account_type' => 'member',
             'name' => $request->name,
             'email' => $request->email,
             'password' => Hash::make($request->password),
@@ -223,6 +224,10 @@ class MemberController extends Controller
      */
     public function approve(Member $member)
     {
+        if ($member->account_type !== 'member') {
+            return $this->errorResponse('Akun ini belum mengajukan menjadi member', 422);
+        }
+
         if ($member->status !== 'pending') {
             return $this->errorResponse('Hanya anggota dengan status pending yang dapat disetujui', 422);
         }
@@ -230,6 +235,7 @@ class MemberController extends Controller
         $member->update([
             'status' => 'active',
             'member_id' => Member::generateMemberId(),
+            'membership_rejection_reason' => null,
         ]);
 
         // Send notification
@@ -248,6 +254,10 @@ class MemberController extends Controller
      */
     public function reject(Request $request, Member $member)
     {
+        if ($member->account_type !== 'member') {
+            return $this->errorResponse('Akun ini belum mengajukan menjadi member', 422);
+        }
+
         if ($member->status !== 'pending') {
             return $this->errorResponse('Hanya anggota dengan status pending yang dapat ditolak', 422);
         }
@@ -264,9 +274,12 @@ class MemberController extends Controller
             'warning'
         );
 
-        // Option: delete or block the member
-        // Here we just block them so they can re-apply
-        $member->update(['status' => 'blocked']);
+        $member->update([
+            'status' => 'active',
+            'account_type' => 'guest',
+            'member_id' => null,
+            'membership_rejection_reason' => $request->reason,
+        ]);
 
         return $this->successResponse(null, 'Pendaftaran anggota ditolak');
     }
@@ -381,7 +394,7 @@ class MemberController extends Controller
      */
     public function pending(Request $request)
     {
-        $query = Member::pending();
+        $query = Member::pending()->where('account_type', 'member');
 
         // Sorting
         $sortBy = $request->get('sort_by', 'created_at');
