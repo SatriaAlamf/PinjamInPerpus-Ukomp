@@ -32,7 +32,7 @@
         <!-- FCM default notification icon -->
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_icon"
-            android:resource="@drawable/ic_launcher_foreground" />
+            android:resource="@mipmap/ic_logo_foreground" />
 
         <!-- FCM default notification color -->
         <meta-data

@@ -18,19 +18,27 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.pinjaminperpus.mobile_android.ui.viewmodel.SettingsViewModel
 import com.pinjaminperpus.mobile_android.ui.theme.*
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
+    settingsViewModel: SettingsViewModel,
     onBackClick: () -> Unit
 ) {
     var darkModeEnabled by remember { mutableStateOf(false) }
-    var notificationEnabled by remember { mutableStateOf(true) }
-    var reminderEnabled by remember { mutableStateOf(true) }
     var biometricEnabled by remember { mutableStateOf(false) }
     var selectedLanguage by remember { mutableStateOf("Indonesia") }
     var showLanguageDialog by remember { mutableStateOf(false) }
+    val uiState by settingsViewModel.uiState.collectAsState()
+
+    LaunchedEffect(uiState.error, uiState.success) {
+        if (uiState.error != null || uiState.success != null) {
+            // Keep toast-free UX for now; reset transient state after compose frame.
+            settingsViewModel.clearMessages()
+        }
+    }
     
     Scaffold(
         topBar = {
@@ -61,6 +69,17 @@ fun SettingsScreen(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
         ) {
+            if (uiState.isLoading) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(24.dp),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator()
+                }
+            }
+
             // Appearance Section
             SettingsSection(title = "Tampilan") {
                 SettingsSwitchItem(
@@ -89,18 +108,28 @@ fun SettingsScreen(
                     icon = Icons.Default.Notifications,
                     title = "Notifikasi Push",
                     subtitle = "Terima pemberitahuan penting",
-                    checked = notificationEnabled,
-                    onCheckedChange = { notificationEnabled = it }
+                    checked = uiState.pushEnabled,
+                    onCheckedChange = { settingsViewModel.setPushEnabled(it) }
                 )
                 
                 HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
                 
                 SettingsSwitchItem(
-                    icon = Icons.Default.Alarm,
-                    title = "Pengingat Pengembalian",
-                    subtitle = "Ingatkan sebelum jatuh tempo",
-                    checked = reminderEnabled,
-                    onCheckedChange = { reminderEnabled = it }
+                    icon = Icons.Default.Email,
+                    title = "Notifikasi Email",
+                    subtitle = "Terima notifikasi via email",
+                    checked = uiState.emailEnabled,
+                    onCheckedChange = { settingsViewModel.setEmailEnabled(it) }
+                )
+
+                HorizontalDivider(modifier = Modifier.padding(start = 56.dp))
+
+                SettingsSwitchItem(
+                    icon = Icons.Default.Apps,
+                    title = "Notifikasi In-App",
+                    subtitle = "Tampilkan notifikasi di dalam aplikasi",
+                    checked = uiState.inAppEnabled,
+                    onCheckedChange = { settingsViewModel.setInAppEnabled(it) }
                 )
             }
             
@@ -148,6 +177,21 @@ fun SettingsScreen(
             }
             
             Spacer(modifier = Modifier.height(32.dp))
+
+            if (uiState.isSaving) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "Menyimpan pengaturan notifikasi...",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
     

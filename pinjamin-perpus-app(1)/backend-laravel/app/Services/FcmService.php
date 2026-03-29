@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\DeviceToken;
 use App\Models\Member;
+use Exception;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Google\Auth\Credentials\ServiceAccountCredentials;
@@ -30,6 +32,7 @@ class FcmService
     private ?string $projectId;
     private ?string $credentialsPath;
     private ?string $serverKey;
+    private ?string $lastError = null;
 
     public function __construct()
     {
@@ -38,20 +41,48 @@ class FcmService
         $this->serverKey = config('services.fcm.server_key');
     }
 
+    public function getLastError(): ?string
+    {
+        return $this->lastError;
+    }
+
     /**
      * Send push notification to a specific member.
      * Looks up the member's FCM token and sends a data message.
      */
     public function sendToMember(int $memberId, string $title, string $message, string $type = 'general', ?int $notificationId = null): bool
     {
-        $member = Member::find($memberId);
+        $this->lastError = null;
 
-        if (!$member || empty($member->fcm_token)) {
-            Log::debug("FCM: No token for member {$memberId}, skipping push");
+        $member = Member::find($memberId);
+        if (!$member) {
+            $this->lastError = "Member #{$memberId} tidak ditemukan";
             return false;
         }
 
-        return $this->sendToToken($member->fcm_token, $title, $message, $type, $memberId, $notificationId);
+        $tokens = DeviceToken::where('member_id', $memberId)
+            ->where('is_active', true)
+            ->pluck('token')
+            ->values()
+            ->all();
+
+        if (!empty($member->fcm_token) && !in_array($member->fcm_token, $tokens, true)) {
+            $tokens[] = $member->fcm_token;
+        }
+
+        if (empty($tokens)) {
+            Log::debug("FCM: No token for member {$memberId}, skipping push");
+            $this->lastError = "Token FCM tidak ditemukan untuk member #{$memberId}";
+            return false;
+        }
+
+        $success = false;
+        foreach ($tokens as $token) {
+            $sent = $this->sendToToken($token, $title, $message, $type, $memberId, $notificationId);
+            $success = $success || $sent;
+        }
+
+        return $success;
     }
 
     /**
@@ -71,7 +102,8 @@ class FcmService
             }
         }
 
-        Log::info("FCM: Sent to {$successCount}/{$members->count()} members (of {$memberIds} requested)");
+        $requestedCount = count($memberIds);
+        Log::info("FCM: Sent to {$successCount}/{$members->count()} members (of {$requestedCount} requested)");
         return $successCount;
     }
 
@@ -81,12 +113,20 @@ class FcmService
      */
     public function sendToTopic(string $topic, string $title, string $message, string $type = 'general'): bool
     {
+        $this->lastError = null;
+
+        $logoUrl = $this->resolveNotificationLogoUrl();
+
         $data = [
             'title' => $title,
             'message' => $message,
             'type' => $type,
             'sent_at' => now()->toISOString(),
         ];
+
+        if ($logoUrl) {
+            $data['logo_url'] = $logoUrl;
+        }
 
         if ($this->projectId && $this->credentialsPath) {
             return $this->sendViaV1Api(null, $data, $topic);
@@ -95,6 +135,7 @@ class FcmService
         }
 
         Log::warning('FCM: No credentials configured, cannot send push notification');
+        $this->lastError = 'Kredensial FCM belum dikonfigurasi (project_id/credentials_path/server_key kosong)';
         return false;
     }
 
@@ -103,6 +144,10 @@ class FcmService
      */
     private function sendToToken(string $token, string $title, string $message, string $type, int $memberId, ?int $notificationId = null): bool
     {
+        $this->lastError = null;
+
+        $logoUrl = $this->resolveNotificationLogoUrl();
+
         $data = [
             'notification_id' => (string) ($notificationId ?? 0),
             'title' => $title,
@@ -112,6 +157,10 @@ class FcmService
             'sent_at' => now()->toISOString(),
         ];
 
+        if ($logoUrl) {
+            $data['logo_url'] = $logoUrl;
+        }
+
         if ($this->projectId && $this->credentialsPath) {
             return $this->sendViaV1Api($token, $data);
         } elseif ($this->serverKey) {
@@ -119,6 +168,7 @@ class FcmService
         }
 
         Log::warning('FCM: No credentials configured, cannot send push notification');
+        $this->lastError = 'Kredensial FCM belum dikonfigurasi (project_id/credentials_path/server_key kosong)';
         return false;
     }
 
@@ -126,12 +176,13 @@ class FcmService
      * Send via FCM HTTP v1 API (recommended).
      * Uses OAuth2 service account authentication.
      */
-    private function sendViaV1Api(string $token = null, array $data = [], string $topic = null): bool
+    private function sendViaV1Api(?string $token = null, array $data = [], ?string $topic = null): bool
     {
         try {
             $accessToken = $this->getAccessToken();
             if (!$accessToken) {
                 Log::error('FCM: Failed to get OAuth2 access token');
+                $this->lastError = 'Gagal mendapatkan OAuth2 access token FCM';
                 return false;
             }
 
@@ -154,6 +205,7 @@ class FcmService
                 $messagePayload['topic'] = $topic;
             } else {
                 Log::error('FCM: No token or topic specified');
+                $this->lastError = 'Target FCM tidak valid (token/topic kosong)';
                 return false;
             }
 
@@ -169,10 +221,12 @@ class FcmService
             }
 
             $error = $response->json();
+            $errorMessage = $error['error']['message'] ?? 'Unknown error';
             Log::warning('FCM v1: Failed to send message', [
                 'status' => $response->status(),
-                'error' => $error['error']['message'] ?? 'Unknown error',
+                'error' => $errorMessage,
             ]);
+            $this->lastError = "FCM v1 HTTP {$response->status()}: {$errorMessage}";
 
             // Handle invalid/expired token
             if ($response->status() === 404 || $response->status() === 400) {
@@ -185,6 +239,7 @@ class FcmService
             return false;
         } catch (\Exception $e) {
             Log::error('FCM v1: Exception sending message', ['error' => $e->getMessage()]);
+            $this->lastError = 'FCM v1 exception: ' . $e->getMessage();
             return false;
         }
     }
@@ -193,7 +248,7 @@ class FcmService
      * Send via Legacy FCM API (fallback for simpler setup).
      * Uses server key authentication.
      */
-    private function sendViaLegacyApi(string $token = null, array $data = [], string $topic = null): bool
+    private function sendViaLegacyApi(?string $token = null, array $data = [], ?string $topic = null): bool
     {
         try {
             $url = 'https://fcm.googleapis.com/fcm/send';
@@ -208,6 +263,7 @@ class FcmService
             } elseif ($topic) {
                 $payload['to'] = '/topics/' . $topic;
             } else {
+                $this->lastError = 'Target FCM legacy tidak valid (token/topic kosong)';
                 return false;
             }
 
@@ -222,6 +278,7 @@ class FcmService
                 if (isset($result['failure']) && $result['failure'] > 0) {
                     $errorInfo = $result['results'][0]['error'] ?? 'Unknown';
                     Log::warning("FCM Legacy: Message failed - {$errorInfo}");
+                    $this->lastError = "FCM legacy gagal: {$errorInfo}";
 
                     if (in_array($errorInfo, ['NotRegistered', 'InvalidRegistration'])) {
                         $this->invalidateToken($token);
@@ -234,9 +291,11 @@ class FcmService
             }
 
             Log::warning('FCM Legacy: HTTP error', ['status' => $response->status()]);
+            $this->lastError = "FCM legacy HTTP {$response->status()}";
             return false;
         } catch (\Exception $e) {
             Log::error('FCM Legacy: Exception', ['error' => $e->getMessage()]);
+            $this->lastError = 'FCM legacy exception: ' . $e->getMessage();
             return false;
         }
     }
@@ -278,6 +337,8 @@ class FcmService
         $affected = Member::where('fcm_token', $token)
             ->update(['fcm_token' => null, 'fcm_token_updated_at' => null]);
 
+        DeviceToken::where('token', $token)->update(['is_active' => false]);
+
         if ($affected > 0) {
             Log::info("FCM: Invalidated token for {$affected} member(s)");
         }
@@ -293,5 +354,20 @@ class FcmService
             'extension_approved', 'extension_rejected', 'loan' => 'high',
             default => 'normal',
         };
+    }
+
+    private function resolveNotificationLogoUrl(): ?string
+    {
+        $configured = config('services.notifications.logo_url');
+        if (!empty($configured)) {
+            return $configured;
+        }
+
+        $appUrl = config('app.url');
+        if (empty($appUrl)) {
+            return null;
+        }
+
+        return rtrim($appUrl, '/') . '/storage/notification/push-logo.png';
     }
 }

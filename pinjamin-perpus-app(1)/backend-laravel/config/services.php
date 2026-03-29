@@ -54,4 +54,8 @@ return [
         'server_key' => env('FCM_SERVER_KEY'),
     ],
 
+    'notifications' => [
+        'logo_url' => env('NOTIFICATION_LOGO_URL'),
+    ],
+
 ];

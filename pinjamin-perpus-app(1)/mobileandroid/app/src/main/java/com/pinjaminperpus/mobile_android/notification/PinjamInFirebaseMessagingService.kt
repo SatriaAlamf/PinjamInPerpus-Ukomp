@@ -115,7 +115,7 @@ class PinjamInFirebaseMessagingService : FirebaseMessagingService() {
             message = message,
             type = type,
             isRead = false,
-            data = null,
+            data = data,
             createdAt = null,
             updatedAt = null
         )

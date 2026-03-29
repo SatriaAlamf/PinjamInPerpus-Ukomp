@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\BorrowingController;
 use App\Http\Controllers\Api\ExtensionRequestController;
 use App\Http\Controllers\Api\ReviewController;
 use App\Http\Controllers\Api\NotificationController;
+use App\Http\Controllers\Api\NotificationPreferenceController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\SettingController;
@@ -95,6 +96,14 @@ Route::prefix('member')->group(function () {
         // FCM Token Management
         Route::post('/fcm-token', [NotificationController::class, 'updateFcmToken']);
         Route::delete('/fcm-token', [NotificationController::class, 'removeFcmToken']);
+
+        // Notification preferences
+        Route::get('/notification-preferences', [NotificationPreferenceController::class, 'show']);
+        Route::put('/notification-preferences', [NotificationPreferenceController::class, 'update']);
+
+        // Multi-device token management
+        Route::post('/device-tokens', [NotificationPreferenceController::class, 'registerDeviceToken']);
+        Route::delete('/device-tokens', [NotificationPreferenceController::class, 'removeDeviceToken']);
     });
 });
 

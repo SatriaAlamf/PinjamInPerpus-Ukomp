@@ -19,6 +19,13 @@ class Notification extends Model
         'title',
         'message',
         'type',
+        'event_type',
+        'channel',
+        'delivery_status',
+        'sent_at',
+        'failed_at',
+        'error_message',
+        'idempotency_key',
         'is_read',
         'data',
     ];
@@ -31,6 +38,8 @@ class Notification extends Model
         return [
             'is_read' => 'boolean',
             'data' => 'array',
+            'sent_at' => 'datetime',
+            'failed_at' => 'datetime',
         ];
     }
 
@@ -74,7 +83,7 @@ class Notification extends Model
         string $title,
         string $message,
         string $type,
-        array $data = null,
+        ?array $data = null,
         bool $sendPush = true
     ): self {
         $notification = self::create([
@@ -82,6 +91,9 @@ class Notification extends Model
             'title' => $title,
             'message' => $message,
             'type' => $type,
+            'event_type' => null,
+            'channel' => 'in_app,push',
+            'delivery_status' => 'pending',
             'data' => $data,
         ]);
 
@@ -95,6 +107,11 @@ class Notification extends Model
                 // Don't fail the notification creation if FCM fails
             }
         }
+
+        $notification->update([
+            'delivery_status' => 'sent',
+            'sent_at' => now(),
+        ]);
 
         return $notification;
     }

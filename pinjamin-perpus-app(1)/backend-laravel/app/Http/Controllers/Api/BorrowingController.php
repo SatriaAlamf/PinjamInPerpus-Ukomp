@@ -2,12 +2,13 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\NotificationEventType;
 use App\Http\Controllers\Controller;
 use App\Models\Book;
 use App\Models\Borrowing;
 use App\Models\Member;
-use App\Models\Notification;
 use App\Models\Setting;
+use App\Services\Notifications\NotificationEventPublisher;
 use App\Traits\ApiResponse;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -15,6 +16,10 @@ use Illuminate\Http\Request;
 class BorrowingController extends Controller
 {
     use ApiResponse;
+
+    public function __construct(private readonly NotificationEventPublisher $publisher)
+    {
+    }
 
     /**
      * Get all borrowings with filters
@@ -159,12 +164,16 @@ class BorrowingController extends Controller
 
         $borrowing->load(['member:id,member_id,name', 'book:id,title,author,cover']);
 
-        // Send notification to member
-        Notification::createForMember(
-            $member->id,
-            'Peminjaman Baru',
-            "Peminjaman buku \"{$book->title}\" sedang diproses. Silakan tunggu konfirmasi dari petugas.",
-            'loan'
+        $this->publisher->publish(
+            memberId: $member->id,
+            eventType: NotificationEventType::BOOK_BORROWED,
+            payload: [
+                'borrowing_id' => $borrowing->id,
+                'book_id' => $book->id,
+                'book_title' => $book->title,
+                'due_date' => $dueDate->toDateString(),
+            ],
+            idempotencyKey: "borrow-created:{$borrowing->id}"
         );
 
         return $this->createdResponse($borrowing, 'Peminjaman berhasil dibuat');
@@ -212,12 +221,16 @@ class BorrowingController extends Controller
 
         $borrowing->load(['member', 'book']);
 
-        // Send notification
-        Notification::createForMember(
-            $borrowing->member_id,
-            'Peminjaman Dikonfirmasi',
-            "Peminjaman buku \"{$borrowing->book->title}\" telah dikonfirmasi. Batas pengembalian: " . $borrowing->due_date->format('d M Y'),
-            'loan'
+        $this->publisher->publish(
+            memberId: $borrowing->member_id,
+            eventType: NotificationEventType::BORROWING_APPROVED,
+            payload: [
+                'borrowing_id' => $borrowing->id,
+                'book_id' => $borrowing->book_id,
+                'book_title' => $borrowing->book->title,
+                'due_date' => Carbon::parse($borrowing->due_date)->toDateString(),
+            ],
+            idempotencyKey: "borrow-approved:{$borrowing->id}"
         );
 
         return $this->successResponse($borrowing, 'Peminjaman berhasil dikonfirmasi');
@@ -244,12 +257,16 @@ class BorrowingController extends Controller
 
         $borrowing->load('book');
 
-        // Send notification
-        Notification::createForMember(
-            $borrowing->member_id,
-            'Peminjaman Ditolak',
-            "Peminjaman buku \"{$borrowing->book->title}\" ditolak. Alasan: {$request->reason}",
-            'loan'
+        $this->publisher->publish(
+            memberId: $borrowing->member_id,
+            eventType: NotificationEventType::BORROWING_REJECTED,
+            payload: [
+                'borrowing_id' => $borrowing->id,
+                'book_id' => $borrowing->book_id,
+                'book_title' => $borrowing->book->title,
+                'reason' => $request->reason,
+            ],
+            idempotencyKey: "borrow-rejected:{$borrowing->id}"
         );
 
         return $this->successResponse($borrowing, 'Peminjaman ditolak');
@@ -295,24 +312,17 @@ class BorrowingController extends Controller
 
         $borrowing->load(['member', 'book']);
 
-        // Send notification
-        $message = "Pengembalian buku \"{$borrowing->book->title}\" berhasil.";
-        if ($fine > 0) {
-            $message .= " Denda: Rp " . number_format($fine, 0, ',', '.');
-            if ($fineBreakdown['overdue_fine'] > 0) {
-                $message .= " (keterlambatan: Rp " . number_format($fineBreakdown['overdue_fine'], 0, ',', '.') . ")";
-            }
-            if ($fineBreakdown['condition_fine'] > 0) {
-                $label = $bookCondition === 'lost' ? 'hilang' : 'rusak';
-                $message .= " (buku $label: Rp " . number_format($fineBreakdown['condition_fine'], 0, ',', '.') . ")";
-            }
-        }
-        
-        Notification::createForMember(
-            $borrowing->member_id,
-            'Pengembalian Buku',
-            $message,
-            $fine > 0 ? 'fine' : 'loan'
+        $this->publisher->publish(
+            memberId: $borrowing->member_id,
+            eventType: NotificationEventType::BOOK_RETURNED,
+            payload: [
+                'borrowing_id' => $borrowing->id,
+                'book_id' => $borrowing->book_id,
+                'book_title' => $borrowing->book->title,
+                'fine' => $fine,
+                'book_condition' => $bookCondition,
+            ],
+            idempotencyKey: "borrow-returned:{$borrowing->id}"
         );
 
         return $this->successResponse([
@@ -423,24 +433,17 @@ class BorrowingController extends Controller
 
         $borrowing->load(['member', 'book']);
 
-        // Send notification
-        $message = "Pengembalian buku \"{$borrowing->book->title}\" berhasil dikonfirmasi.";
-        if ($fine > 0) {
-            $message .= " Denda: Rp " . number_format($fine, 0, ',', '.');
-            if ($fineBreakdown['overdue_fine'] > 0) {
-                $message .= " (keterlambatan: Rp " . number_format($fineBreakdown['overdue_fine'], 0, ',', '.') . ")";
-            }
-            if ($fineBreakdown['condition_fine'] > 0) {
-                $label = $bookCondition === 'lost' ? 'hilang' : 'rusak';
-                $message .= " (buku $label: Rp " . number_format($fineBreakdown['condition_fine'], 0, ',', '.') . ")";
-            }
-        }
-        
-        Notification::createForMember(
-            $borrowing->member_id,
-            'Pengembalian Dikonfirmasi',
-            $message,
-            $fine > 0 ? 'fine' : 'loan'
+        $this->publisher->publish(
+            memberId: $borrowing->member_id,
+            eventType: NotificationEventType::BOOK_RETURNED,
+            payload: [
+                'borrowing_id' => $borrowing->id,
+                'book_id' => $borrowing->book_id,
+                'book_title' => $borrowing->book->title,
+                'fine' => $fine,
+                'book_condition' => $bookCondition,
+            ],
+            idempotencyKey: "borrow-returned-confirmed:{$borrowing->id}"
         );
 
         return $this->successResponse([
@@ -474,12 +477,16 @@ class BorrowingController extends Controller
 
         $borrowing->load('book');
 
-        // Send notification
-        Notification::createForMember(
-            $borrowing->member_id,
-            'Pengembalian Ditolak',
-            "Permintaan pengembalian buku \"{$borrowing->book->title}\" ditolak. Alasan: {$request->reason}. Silakan bawa buku ke perpustakaan.",
-            'warning'
+        $this->publisher->publish(
+            memberId: $borrowing->member_id,
+            eventType: NotificationEventType::BORROWING_REJECTED,
+            payload: [
+                'borrowing_id' => $borrowing->id,
+                'book_id' => $borrowing->book_id,
+                'book_title' => $borrowing->book->title,
+                'reason' => 'Pengembalian ditolak: ' . $request->reason,
+            ],
+            idempotencyKey: "return-rejected:{$borrowing->id}"
         );
 
         return $this->successResponse($borrowing, 'Permintaan pengembalian ditolak');
@@ -591,18 +598,30 @@ class BorrowingController extends Controller
             ->where('due_date', '<', now())
             ->update(['status' => 'overdue']);
 
-        // Send notifications for newly overdue
+        // Publish events for newly overdue borrowings.
         $overdues = Borrowing::with('book')
             ->where('status', 'overdue')
             ->whereDate('due_date', Carbon::yesterday())
             ->get();
 
         foreach ($overdues as $borrowing) {
-            Notification::createForMember(
-                $borrowing->member_id,
-                'Buku Terlambat',
-                "Buku \"{$borrowing->book->title}\" telah melewati batas pengembalian. Segera kembalikan untuk menghindari denda lebih besar.",
-                'warning'
+            $daysOverdue = Carbon::today()->diffInDays(Carbon::parse($borrowing->due_date));
+            $finePerDay = (int) Setting::get('fine_per_day', 1000);
+            $maxOverdueFine = (int) Setting::get('max_fine_per_book', 50000);
+            $fine = min($daysOverdue * $finePerDay, $maxOverdueFine);
+
+            $this->publisher->publish(
+                memberId: $borrowing->member_id,
+                eventType: NotificationEventType::BOOK_OVERDUE,
+                payload: [
+                    'borrowing_id' => $borrowing->id,
+                    'book_id' => $borrowing->book_id,
+                    'book_title' => $borrowing->book?->title,
+                    'due_date' => Carbon::parse($borrowing->due_date)->toDateString(),
+                    'days_overdue' => $daysOverdue,
+                    'fine' => $fine,
+                ],
+                idempotencyKey: "overdue-update:{$borrowing->id}:" . Carbon::today()->toDateString()
             );
         }
 

@@ -47,3 +47,57 @@ data class UnreadCountResponse(
     @SerializedName("unread_count")
     val unreadCount: Int
 )
+
+data class NotificationPreferenceResponse(
+    @SerializedName("email_enabled")
+    val emailEnabled: Boolean,
+
+    @SerializedName("push_enabled")
+    val pushEnabled: Boolean,
+
+    @SerializedName("in_app_enabled")
+    val inAppEnabled: Boolean,
+
+    @SerializedName("quiet_hours_start")
+    val quietHoursStart: String? = null,
+
+    @SerializedName("quiet_hours_end")
+    val quietHoursEnd: String? = null,
+
+    @SerializedName("time_zone")
+    val timeZone: String? = null
+)
+
+data class NotificationPreferenceRequest(
+    @SerializedName("email_enabled")
+    val emailEnabled: Boolean? = null,
+
+    @SerializedName("push_enabled")
+    val pushEnabled: Boolean? = null,
+
+    @SerializedName("in_app_enabled")
+    val inAppEnabled: Boolean? = null,
+
+    @SerializedName("quiet_hours_start")
+    val quietHoursStart: String? = null,
+
+    @SerializedName("quiet_hours_end")
+    val quietHoursEnd: String? = null,
+
+    @SerializedName("time_zone")
+    val timeZone: String? = null
+)
+
+data class DeviceTokenRequest(
+    @SerializedName("token")
+    val token: String,
+
+    @SerializedName("platform")
+    val platform: String = "android",
+
+    @SerializedName("device_name")
+    val deviceName: String? = null,
+
+    @SerializedName("app_version")
+    val appVersion: String? = null
+)

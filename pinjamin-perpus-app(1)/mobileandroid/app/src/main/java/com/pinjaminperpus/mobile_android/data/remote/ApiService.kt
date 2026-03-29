@@ -473,4 +473,38 @@ interface ApiService {
      */
     @DELETE("member/fcm-token")
     suspend fun removeFcmToken(): Response<ApiResponse<Nothing>>
+
+    /**
+     * Get current notification preferences
+     * GET /api/member/notification-preferences
+     */
+    @GET("member/notification-preferences")
+    suspend fun getNotificationPreferences(): Response<ApiResponse<NotificationPreferenceResponse>>
+
+    /**
+     * Update notification preferences
+     * PUT /api/member/notification-preferences
+     */
+    @PUT("member/notification-preferences")
+    suspend fun updateNotificationPreferences(
+        @Body body: NotificationPreferenceRequest
+    ): Response<ApiResponse<NotificationPreferenceResponse>>
+
+    /**
+     * Register device token (multi-device)
+     * POST /api/member/device-tokens
+     */
+    @POST("member/device-tokens")
+    suspend fun registerDeviceToken(
+        @Body body: DeviceTokenRequest
+    ): Response<ApiResponse<Nothing>>
+
+    /**
+     * Deactivate device token
+     * DELETE /api/member/device-tokens
+     */
+    @HTTP(method = "DELETE", path = "member/device-tokens", hasBody = true)
+    suspend fun removeDeviceToken(
+        @Body body: Map<String, String>
+    ): Response<ApiResponse<Nothing>>
 }

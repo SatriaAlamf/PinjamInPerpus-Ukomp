@@ -7,6 +7,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -14,6 +16,8 @@ import androidx.core.content.ContextCompat
 import com.pinjaminperpus.mobile_android.MainActivity
 import com.pinjaminperpus.mobile_android.R
 import com.pinjaminperpus.mobile_android.data.remote.response.NotificationResponse
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * NotificationHelper - handles Android system push notifications.
@@ -98,12 +102,19 @@ class NotificationHelper(private val context: Context) {
         val channelId = getChannelForType(notification.type)
         val priority = getPriorityForType(notification.type)
         val smallIcon = getIconForType(notification.type)
+        val logoUrl = notification.data?.get("logo_url")?.toString()
+        val largeIcon = loadBitmapFromUrl(logoUrl) ?: BitmapFactory.decodeResource(context.resources, R.drawable.push_logo)
 
         // Create intent to open the app when notification is tapped
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra("notification_id", notification.id)
             putExtra("open_notifications", true)
+            notification.data?.forEach { (key, value) ->
+                if (value != null) {
+                    putExtra("payload_$key", value.toString())
+                }
+            }
         }
 
         val pendingIntent = PendingIntent.getActivity(
@@ -126,6 +137,10 @@ class NotificationHelper(private val context: Context) {
             .setAutoCancel(true)
             .setGroup(GROUP_KEY)
             .setCategory(getCategoryForType(notification.type))
+
+        if (largeIcon != null) {
+            builder.setLargeIcon(largeIcon)
+        }
 
         try {
             NotificationManagerCompat.from(context).notify(notification.id, builder.build())
@@ -166,13 +181,14 @@ class NotificationHelper(private val context: Context) {
         )
 
         val builder = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.mipmap.ic_logo_foreground)
             .setContentTitle(title)
             .setContentText(message)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setContentIntent(pendingIntent)
             .setAutoCancel(true)
+            .setLargeIcon(BitmapFactory.decodeResource(context.resources, R.drawable.push_logo))
 
         try {
             NotificationManagerCompat.from(context).notify(id, builder.build())
@@ -218,9 +234,8 @@ class NotificationHelper(private val context: Context) {
     }
 
     private fun getIconForType(type: String): Int {
-        // Use the app launcher icon as the notification icon
-        // This avoids issues with custom icons not being available
-        return R.drawable.ic_launcher_foreground
+        // Use app logo foreground for status bar small icon.
+        return R.mipmap.ic_logo_foreground
     }
 
     private fun getCategoryForType(type: String): String {
@@ -229,6 +244,25 @@ class NotificationHelper(private val context: Context) {
             "borrow_success", "return_success" -> NotificationCompat.CATEGORY_STATUS
             "system", "announcement" -> NotificationCompat.CATEGORY_SYSTEM
             else -> NotificationCompat.CATEGORY_SOCIAL
+        }
+    }
+
+    private fun loadBitmapFromUrl(url: String?): Bitmap? {
+        if (url.isNullOrBlank()) return null
+
+        return try {
+            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 5000
+                readTimeout = 5000
+                doInput = true
+            }
+
+            connection.connect()
+            connection.inputStream.use { input ->
+                BitmapFactory.decodeStream(input)
+            }
+        } catch (_: Exception) {
+            null
         }
     }
 }

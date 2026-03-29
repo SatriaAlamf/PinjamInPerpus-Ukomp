@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Notification;
+use App\Repositories\DeviceTokenRepository;
 use App\Services\FcmService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\Request;
@@ -11,6 +12,10 @@ use Illuminate\Http\Request;
 class NotificationController extends Controller
 {
     use ApiResponse;
+
+    public function __construct(private readonly DeviceTokenRepository $deviceTokenRepository)
+    {
+    }
 
     /**
      * Get notifications for authenticated member
@@ -261,6 +266,8 @@ class NotificationController extends Controller
         $request->validate([
             'fcm_token' => 'required|string|max:500',
             'device_type' => 'sometimes|string|in:android,ios',
+            'device_name' => 'nullable|string|max:100',
+            'app_version' => 'nullable|string|max:50',
         ]);
 
         $member = $request->user();
@@ -276,6 +283,14 @@ class NotificationController extends Controller
             'fcm_token_updated_at' => now(),
         ]);
 
+        $this->deviceTokenRepository->upsertToken(
+            memberId: $member->id,
+            token: $request->fcm_token,
+            platform: $request->get('device_type', 'android'),
+            deviceName: $request->get('device_name'),
+            appVersion: $request->get('app_version')
+        );
+
         return $this->successResponse(null, 'FCM token berhasil diperbarui');
     }
 
@@ -288,6 +303,12 @@ class NotificationController extends Controller
     public function removeFcmToken(Request $request)
     {
         $member = $request->user();
+
+        if (!empty($member->fcm_token)) {
+            $this->deviceTokenRepository->deactivateToken($member->fcm_token);
+        }
+
+        $this->deviceTokenRepository->deactivateMemberTokens($member->id);
 
         $member->update([
             'fcm_token' => null,

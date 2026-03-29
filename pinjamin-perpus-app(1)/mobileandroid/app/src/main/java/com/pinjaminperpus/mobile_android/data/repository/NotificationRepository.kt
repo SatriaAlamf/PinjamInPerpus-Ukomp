@@ -1,6 +1,9 @@
 package com.pinjaminperpus.mobile_android.data.repository
 
 import com.pinjaminperpus.mobile_android.data.remote.ApiService
+import com.pinjaminperpus.mobile_android.data.remote.response.DeviceTokenRequest
+import com.pinjaminperpus.mobile_android.data.remote.response.NotificationPreferenceRequest
+import com.pinjaminperpus.mobile_android.data.remote.response.NotificationPreferenceResponse
 import com.pinjaminperpus.mobile_android.data.remote.response.NotificationResponse
 import com.pinjaminperpus.mobile_android.data.remote.response.PaginationInfo
 
@@ -186,6 +189,64 @@ class NotificationRepository(
                 Result.success(Unit)
             } else {
                 Result.failure(Exception("Gagal menghapus token FCM: ${response.code()}"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server"))
+        }
+    }
+
+    // ==================== NOTIFICATION PREFERENCES ====================
+
+    suspend fun getNotificationPreferences(): Result<NotificationPreferenceResponse> {
+        return try {
+            val response = apiService.getNotificationPreferences()
+            if (response.isSuccessful) {
+                val body = response.body()
+                if (body != null && body.success && body.data != null) {
+                    Result.success(body.data)
+                } else {
+                    Result.failure(Exception(body?.message ?: "Gagal memuat preferensi notifikasi"))
+                }
+            } else {
+                Result.failure(Exception("Gagal memuat preferensi: ${response.code()}"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server"))
+        }
+    }
+
+    suspend fun updateNotificationPreferences(request: NotificationPreferenceRequest): Result<NotificationPreferenceResponse> {
+        return try {
+            val response = apiService.updateNotificationPreferences(request)
+            if (response.isSuccessful) {
+                val body = response.body()
+                if (body != null && body.success && body.data != null) {
+                    Result.success(body.data)
+                } else {
+                    Result.failure(Exception(body?.message ?: "Gagal memperbarui preferensi"))
+                }
+            } else {
+                Result.failure(Exception("Gagal memperbarui preferensi: ${response.code()}"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server"))
+        }
+    }
+
+    suspend fun registerDeviceToken(token: String, deviceName: String? = null, appVersion: String? = null): Result<Unit> {
+        return try {
+            val response = apiService.registerDeviceToken(
+                DeviceTokenRequest(
+                    token = token,
+                    platform = "android",
+                    deviceName = deviceName,
+                    appVersion = appVersion
+                )
+            )
+            if (response.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                Result.failure(Exception("Gagal registrasi device token: ${response.code()}"))
             }
         } catch (e: Exception) {
             Result.failure(Exception("Tidak dapat terhubung ke server"))

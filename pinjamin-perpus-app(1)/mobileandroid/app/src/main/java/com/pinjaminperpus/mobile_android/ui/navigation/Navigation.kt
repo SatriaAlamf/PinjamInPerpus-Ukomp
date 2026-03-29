@@ -37,6 +37,7 @@ import com.pinjaminperpus.mobile_android.ui.viewmodel.CatalogViewModel
 import com.pinjaminperpus.mobile_android.ui.viewmodel.HomeViewModel
 import com.pinjaminperpus.mobile_android.ui.viewmodel.NotificationViewModel
 import com.pinjaminperpus.mobile_android.ui.viewmodel.QrScannerViewModel
+import com.pinjaminperpus.mobile_android.ui.viewmodel.SettingsViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 sealed class Screen(val route: String) {
@@ -62,6 +63,8 @@ sealed class Screen(val route: String) {
 @Composable
 fun PinjamInNavigation(
     authViewModel: AuthViewModel,
+    openNotificationsOnStart: Boolean = false,
+    pendingNotificationId: Int? = null,
     navController: NavHostController = rememberNavController()
 ) {
     val isAuthenticated by authViewModel.isAuthenticated.collectAsState()
@@ -76,6 +79,12 @@ fun PinjamInNavigation(
                     popUpTo(0) { inclusive = true }
                 }
             }
+        }
+    }
+
+    LaunchedEffect(isAuthenticated, openNotificationsOnStart, pendingNotificationId) {
+        if (isAuthenticated && openNotificationsOnStart) {
+            navController.navigate(Screen.Notification.route)
         }
     }
     
@@ -289,7 +298,9 @@ fun PinjamInNavigation(
             
             // Settings Screen
             composable(Screen.Settings.route) {
+                val settingsViewModel: SettingsViewModel = viewModel()
                 SettingsScreen(
+                    settingsViewModel = settingsViewModel,
                     onBackClick = {
                         navController.popBackStack()
                     }
@@ -383,6 +394,13 @@ fun PinjamInNavigation(
                     },
                     onModeChange = { newMode ->
                         mode = newMode
+                    },
+                    onOpenHistory = {
+                        qrScannerViewModel.dismissResult()
+                        navController.navigate(Screen.History.route) {
+                            popUpTo(Screen.QRScanner.route) { inclusive = true }
+                            launchSingleTop = true
+                        }
                     },
                     onQrScanned = { qrData ->
                         qrScannerViewModel.processQrCode(qrData, mode)

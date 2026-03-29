@@ -18,8 +18,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.pinjaminperpus.mobile_android.data.remote.ApiConfig
 import com.pinjaminperpus.mobile_android.data.remote.response.BookDetailResponse
 import com.pinjaminperpus.mobile_android.data.remote.response.BorrowingResponse
+import com.pinjaminperpus.mobile_android.ui.components.BookCoverImage
 import com.pinjaminperpus.mobile_android.ui.components.CameraQrScanner
 import com.pinjaminperpus.mobile_android.ui.theme.*
 
@@ -36,6 +38,7 @@ fun QRScannerScreen(
     mode: ScanMode = ScanMode.BORROW,
     onBackClick: () -> Unit,
     onModeChange: (ScanMode) -> Unit,
+    onOpenHistory: () -> Unit = {},
     onQrScanned: (String) -> Unit = {},
     // State from ViewModel
     isProcessing: Boolean = false,
@@ -218,6 +221,7 @@ fun QRScannerScreen(
                     result = scanResult,
                     mode = mode,
                     onConfirm = onConfirmAction,
+                    onOpenHistory = onOpenHistory,
                     onDismiss = {
                         hasScannedOnce = false
                         onDismissResult()
@@ -268,6 +272,7 @@ private fun ScanResultOverlay(
     result: ScanResultState,
     mode: ScanMode,
     onConfirm: () -> Unit,
+    onOpenHistory: () -> Unit,
     onDismiss: () -> Unit,
     onScanAgain: () -> Unit
 ) {
@@ -317,6 +322,8 @@ private fun ScanResultOverlay(
                         SuccessContent(
                             title = result.title,
                             message = result.message,
+                            showHistoryButton = mode != ScanMode.LOGIN,
+                            onOpenHistory = onOpenHistory,
                             onDone = onDismiss
                         )
                     }
@@ -343,6 +350,8 @@ private fun BookFoundContent(
     onConfirm: () -> Unit,
     onCancel: () -> Unit
 ) {
+    val storageBaseUrl = ApiConfig.getStorageBaseUrl()
+
     // Header
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -363,25 +372,14 @@ private fun BookFoundContent(
 
     // Book Info
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Box(
+        BookCoverImage(
+            coverUrl = book.book.getCoverUrl(storageBaseUrl),
+            bookTitle = book.title ?: "",
             modifier = Modifier
-                .width(80.dp)
-                .aspectRatio(2f / 3f)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(Primary.copy(alpha = 0.3f), Primary.copy(alpha = 0.1f))
-                    ),
-                    RoundedCornerShape(8.dp)
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = (book.title ?: "").take(2).uppercase(),
-                style = MaterialTheme.typography.titleLarge,
-                color = Primary,
-                fontWeight = FontWeight.Bold
-            )
-        }
+                .width(88.dp)
+                .aspectRatio(2f / 3f),
+            cornerRadius = 10.dp
+        )
 
         Column(
             modifier = Modifier.weight(1f),
@@ -420,6 +418,26 @@ private fun BookFoundContent(
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = if (isAvailable) Success else Error
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = Primary.copy(alpha = 0.08f)
+            ) {
+                Text(
+                    text = "Aksi: ${
+                        when (mode) {
+                            ScanMode.BORROW -> "Ajukan Peminjaman"
+                            ScanMode.RETURN -> "Ajukan Pengembalian"
+                            ScanMode.EXTEND -> "Ajukan Perpanjangan"
+                            else -> "Ajukan"
+                        }
+                    }",
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Primary
                 )
             }
         }
@@ -482,6 +500,8 @@ private fun BorrowingFoundContent(
     onConfirm: () -> Unit,
     onCancel: () -> Unit
 ) {
+    val storageBaseUrl = ApiConfig.getStorageBaseUrl()
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -500,34 +520,51 @@ private fun BorrowingFoundContent(
     }
 
     // Book info
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = book.title ?: borrowing.book?.title ?: "Unknown",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        BookCoverImage(
+            coverUrl = borrowing.getBookCoverUrl(storageBaseUrl)
+                ?: book.book.getCoverUrl(storageBaseUrl),
+            bookTitle = book.title ?: borrowing.book?.title ?: "",
+            modifier = Modifier
+                .width(88.dp)
+                .aspectRatio(2f / 3f),
+            cornerRadius = 10.dp
         )
-        Text(
-            text = "Status: ${borrowing.getStatusText()}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = "Tanggal Pinjam: ${borrowing.getFormattedBorrowDate()}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = "Jatuh Tempo: ${borrowing.getFormattedDueDate()}",
-            style = MaterialTheme.typography.bodySmall,
-            color = if (borrowing.isOverdue) Error else MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        if (borrowing.isOverdue && borrowing.calculatedFine > 0) {
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
             Text(
-                text = "Denda: Rp ${String.format("%,d", borrowing.calculatedFine)}",
-                style = MaterialTheme.typography.bodySmall,
+                text = book.title ?: borrowing.book?.title ?: "Unknown",
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
-                color = Error
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
+            Text(
+                text = "Status: ${borrowing.getStatusText()}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "Tanggal Pinjam: ${borrowing.getFormattedBorrowDate()}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = "Jatuh Tempo: ${borrowing.getFormattedDueDate()}",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (borrowing.isOverdue) Error else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (borrowing.isOverdue && borrowing.calculatedFine > 0) {
+                Text(
+                    text = "Denda: Rp ${String.format("%,d", borrowing.calculatedFine)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Error
+                )
+            }
         }
     }
 
@@ -662,6 +699,8 @@ private fun LoginDataContent(
 private fun SuccessContent(
     title: String,
     message: String,
+    showHistoryButton: Boolean,
+    onOpenHistory: () -> Unit,
     onDone: () -> Unit
 ) {
     Column(
@@ -708,6 +747,24 @@ private fun SuccessContent(
             colors = ButtonDefaults.buttonColors(containerColor = Primary)
         ) {
             Text("Selesai", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        }
+
+        if (showHistoryButton) {
+            OutlinedButton(
+                onClick = onOpenHistory,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Lihat di Riwayat",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
