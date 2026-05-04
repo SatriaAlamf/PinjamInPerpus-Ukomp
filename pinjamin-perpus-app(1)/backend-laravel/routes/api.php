@@ -20,12 +20,15 @@ use App\Http\Controllers\Api\BannerController;
 use App\Http\Controllers\Api\ConfirmationController;
 use App\Http\Controllers\Api\UserManagementController;
 use App\Http\Controllers\Api\MediaStorageController;
+use App\Http\Controllers\Api\FineController;
+use App\Http\Controllers\Api\PaymentWebhookController;
 
 // Mobile Controllers
 use App\Http\Controllers\Api\Mobile\HomeController as MobileHomeController;
 use App\Http\Controllers\Api\Mobile\BorrowingController as MobileBorrowingController;
 use App\Http\Controllers\Api\Mobile\CatalogController as MobileCatalogController;
 use App\Http\Controllers\Api\Mobile\FavoriteController as MobileFavoriteController;
+use App\Http\Controllers\Api\Mobile\FineController as MobileFineController;
 
 /*
 |--------------------------------------------------------------------------
@@ -59,6 +62,9 @@ Route::get('/books/new-arrivals', [BookController::class, 'newArrivals']);
 Route::get('/books/{book}', [BookController::class, 'show']);
 Route::get('/books/{book}/reviews', [BookController::class, 'reviews']);
 Route::post('/books/find-by-qr', [BookController::class, 'findByQr']);
+
+// Payment gateway callback
+Route::post('/payments/midtrans/webhook', [PaymentWebhookController::class, 'midtrans']);
 
 // ============================================================================
 // STAFF/ADMIN AUTHENTICATION
@@ -247,6 +253,17 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/overdue', [ReportController::class, 'overdue']);
     });
 
+    // Fine management
+    Route::prefix('fines')->group(function () {
+        Route::get('/', [FineController::class, 'index']);
+        Route::post('/manual', [FineController::class, 'createManualFine']);
+        Route::get('/{fineCase}', [FineController::class, 'show']);
+        Route::post('/{fineCase}/pay-manual', [FineController::class, 'payManual']);
+        Route::post('/{fineCase}/pay-midtrans', [FineController::class, 'createGatewayPayment']);
+    });
+
+    Route::get('/fine-payments/{fineTransaction}/invoice', [FineController::class, 'invoice']);
+
     // Settings Management
     Route::prefix('settings')->group(function () {
         Route::get('/', [SettingController::class, 'index']);
@@ -312,6 +329,13 @@ Route::prefix('mobile')->group(function () {
             Route::post('/{borrowing}/extend', [MobileBorrowingController::class, 'requestExtension']);
             Route::post('/{borrowing}/request-return', [MobileBorrowingController::class, 'requestReturn']);
             Route::get('/{borrowing}/extensions', [MobileBorrowingController::class, 'extensionRequests']);
+        });
+
+        // Fines (member only)
+        Route::middleware('active-member')->prefix('fines')->group(function () {
+            Route::get('/', [MobileFineController::class, 'index']);
+            Route::get('/{fineCase}', [MobileFineController::class, 'show']);
+            Route::post('/{fineCase}/pay-midtrans', [MobileFineController::class, 'createPayment']);
         });
         
         // Reviews (member only)

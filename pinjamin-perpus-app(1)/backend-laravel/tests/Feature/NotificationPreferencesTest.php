@@ -5,12 +5,12 @@ namespace Tests\Feature;
 use App\Models\DeviceToken;
 use App\Models\Member;
 use App\Models\NotificationPreference;
-use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class NotificationPreferencesTest extends TestCase
 {
-    use DatabaseTransactions;
+    use RefreshDatabase;
 
     public function test_authenticated_member_can_get_default_notification_preferences(): void
     {

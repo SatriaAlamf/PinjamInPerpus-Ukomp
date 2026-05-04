@@ -15,6 +15,20 @@ class EnsureActiveMember
     {
         $member = $request->user();
 
+        if ($member && $member->is_blocked_by_fine) {
+            $allowWhenBlocked = $request->is('api/mobile/fines*')
+                || $request->is('api/mobile/borrowings/history');
+
+            if ($allowWhenBlocked) {
+                return $next($request);
+            }
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Akun Anda diblokir otomatis karena denda belum dibayar. Silakan selesaikan pembayaran denda terlebih dahulu.',
+            ], 403);
+        }
+
         if (!$member || !$member->canUseMemberFeatures()) {
             return response()->json([
                 'success' => false,

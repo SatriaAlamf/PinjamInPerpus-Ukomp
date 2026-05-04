@@ -6,8 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Book;
 use App\Models\Borrowing;
 use App\Models\ExtensionRequest;
-use App\Models\Notification;
 use App\Models\Setting;
+use App\Services\Fines\FineManagementService;
 use App\Traits\ApiResponse;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -15,6 +15,10 @@ use Illuminate\Http\Request;
 class BorrowingController extends Controller
 {
     use ApiResponse;
+
+    public function __construct(private readonly FineManagementService $fineManagement)
+    {
+    }
 
     /**
      * Get member's borrowings
@@ -138,8 +142,9 @@ class BorrowingController extends Controller
             return $this->errorResponse('Akun Anda tidak aktif', 422);
         }
 
-        if ($member->fines > 0) {
-            return $this->errorResponse('Anda memiliki denda yang belum dibayar: Rp ' . number_format($member->fines, 0, ',', '.'), 422);
+        if ($this->fineManagement->hasOutstandingFines($member)) {
+            $this->fineManagement->syncMemberOutstandingFines($member);
+            return $this->errorResponse('Anda memiliki denda yang belum dibayar: Rp ' . number_format($member->fresh()->fines, 0, ',', '.'), 422);
         }
 
         // Check member borrow limit

@@ -24,6 +24,13 @@ import kotlinx.coroutines.launch
  */
 class BorrowingViewModel(application: Application) : AndroidViewModel(application) {
 
+    data class FinePaymentLink(
+        val fineId: Int,
+        val fineCode: String,
+        val outstandingAmount: Int,
+        val redirectUrl: String
+    )
+
     private val authPreferences = AuthPreferences(application.applicationContext)
     private val apiService = ApiConfig.provideApiService(authPreferences)
     private val borrowingRepository = BorrowingRepository(apiService)
@@ -52,6 +59,17 @@ class BorrowingViewModel(application: Application) : AndroidViewModel(applicatio
     private val _statistics = MutableStateFlow<BorrowingStatisticsResponse?>(null)
     val statistics: StateFlow<BorrowingStatisticsResponse?> = _statistics.asStateFlow()
 
+    // ==================== FINES ====================
+
+    private val _fineCases = MutableStateFlow<List<FineCaseResponse>>(emptyList())
+    val fineCases: StateFlow<List<FineCaseResponse>> = _fineCases.asStateFlow()
+
+    private val _isLoadingFines = MutableStateFlow(false)
+    val isLoadingFines: StateFlow<Boolean> = _isLoadingFines.asStateFlow()
+
+    private val _bulkPaymentLinks = MutableStateFlow<List<FinePaymentLink>>(emptyList())
+    val bulkPaymentLinks: StateFlow<List<FinePaymentLink>> = _bulkPaymentLinks.asStateFlow()
+
     // ==================== UI STATE ====================
 
     private val _error = MutableStateFlow<String?>(null)
@@ -62,6 +80,12 @@ class BorrowingViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _isProcessing = MutableStateFlow(false)
     val isProcessing: StateFlow<Boolean> = _isProcessing.asStateFlow()
+
+    private val _isCreatingFinePayment = MutableStateFlow(false)
+    val isCreatingFinePayment: StateFlow<Boolean> = _isCreatingFinePayment.asStateFlow()
+
+    private val _paymentRedirectUrl = MutableStateFlow<String?>(null)
+    val paymentRedirectUrl: StateFlow<String?> = _paymentRedirectUrl.asStateFlow()
 
     private var historyPage = 1
 
@@ -144,6 +168,22 @@ class BorrowingViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun loadFineCases() {
+        viewModelScope.launch {
+            _isLoadingFines.value = true
+            _error.value = null
+
+            val result = borrowingRepository.getFineCases(perPage = 50, page = 1)
+            result.onSuccess { (fines, _) ->
+                _fineCases.value = fines
+            }.onFailure { exception ->
+                _error.value = exception.message
+            }
+
+            _isLoadingFines.value = false
+        }
+    }
+
     /**
      * Refresh all data.
      */
@@ -151,6 +191,127 @@ class BorrowingViewModel(application: Application) : AndroidViewModel(applicatio
         loadActiveBorrowings()
         loadHistory(refresh = true)
         loadStatistics()
+        loadFineCases()
+    }
+
+    /**
+     * Create online payment for the first outstanding fine and return redirect URL.
+     */
+    fun payOutstandingFineOnline() {
+        viewModelScope.launch {
+            if (_isCreatingFinePayment.value) return@launch
+
+            _isCreatingFinePayment.value = true
+            _error.value = null
+
+            val fineResult = borrowingRepository.getFineCases(perPage = 50, page = 1)
+            fineResult.onSuccess { (fines, _) ->
+                val targetFine = fines.firstOrNull { it.outstandingAmount > 0 }
+                if (targetFine == null) {
+                    _error.value = "Tidak ada denda yang bisa dibayar saat ini"
+                    _isCreatingFinePayment.value = false
+                    return@onSuccess
+                }
+
+                val paymentResult = borrowingRepository.createFineMidtransPayment(targetFine.id)
+                paymentResult.onSuccess { payment ->
+                    val redirectUrl = payment.redirectUrl
+                    if (redirectUrl.isNullOrBlank()) {
+                        _error.value = "Redirect pembayaran tidak tersedia"
+                    } else {
+                        _successMessage.value = "Mengarahkan ke halaman pembayaran..."
+                        _paymentRedirectUrl.value = redirectUrl
+                    }
+                }.onFailure { exception ->
+                    _error.value = exception.message
+                }
+            }.onFailure { exception ->
+                _error.value = exception.message
+            }
+
+            _isCreatingFinePayment.value = false
+        }
+    }
+
+    fun payFineOnline(fineId: Int) {
+        viewModelScope.launch {
+            if (_isCreatingFinePayment.value) return@launch
+
+            _isCreatingFinePayment.value = true
+            _error.value = null
+
+            val paymentResult = borrowingRepository.createFineMidtransPayment(fineId)
+            paymentResult.onSuccess { payment ->
+                val redirectUrl = payment.redirectUrl
+                if (redirectUrl.isNullOrBlank()) {
+                    _error.value = "Redirect pembayaran tidak tersedia"
+                } else {
+                    _successMessage.value = "Mengarahkan ke halaman pembayaran..."
+                    _paymentRedirectUrl.value = redirectUrl
+                }
+            }.onFailure { exception ->
+                _error.value = exception.message
+            }
+
+            _isCreatingFinePayment.value = false
+            loadFineCases()
+            loadStatistics()
+        }
+    }
+
+    fun payMultipleFinesOnline(fineIds: List<Int>) {
+        viewModelScope.launch {
+            if (_isCreatingFinePayment.value || fineIds.isEmpty()) return@launch
+
+            _isCreatingFinePayment.value = true
+            _error.value = null
+
+            val selected = _fineCases.value
+                .filter { it.id in fineIds && it.outstandingAmount > 0 }
+
+            if (selected.isEmpty()) {
+                _error.value = "Tidak ada denda valid yang dipilih"
+                _isCreatingFinePayment.value = false
+                return@launch
+            }
+
+            val links = mutableListOf<FinePaymentLink>()
+            val failedCodes = mutableListOf<String>()
+
+            selected.forEach { fine ->
+                val paymentResult = borrowingRepository.createFineMidtransPayment(fine.id)
+                paymentResult.onSuccess { payment ->
+                    val redirect = payment.redirectUrl
+                    if (!redirect.isNullOrBlank()) {
+                        links += FinePaymentLink(
+                            fineId = fine.id,
+                            fineCode = fine.code,
+                            outstandingAmount = fine.outstandingAmount,
+                            redirectUrl = redirect
+                        )
+                    } else {
+                        failedCodes += fine.code
+                    }
+                }.onFailure {
+                    failedCodes += fine.code
+                }
+            }
+
+            if (links.isNotEmpty()) {
+                _bulkPaymentLinks.value = links
+                _successMessage.value = if (failedCodes.isEmpty()) {
+                    "${links.size} transaksi siap dibayar"
+                } else {
+                    "${links.size} transaksi siap, ${failedCodes.size} gagal dibuat"
+                }
+            } else {
+                _error.value = "Gagal membuat transaksi untuk denda terpilih"
+            }
+
+            _isCreatingFinePayment.value = false
+            loadFineCases()
+            loadStatistics()
+        }
     }
 
     // ==================== ACTIONS ====================
@@ -218,5 +379,13 @@ class BorrowingViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun clearSuccessMessage() {
         _successMessage.value = null
+    }
+
+    fun consumePaymentRedirectUrl() {
+        _paymentRedirectUrl.value = null
+    }
+
+    fun clearBulkPaymentLinks() {
+        _bulkPaymentLinks.value = emptyList()
     }
 }

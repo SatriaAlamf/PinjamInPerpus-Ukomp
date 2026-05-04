@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, onMounted, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { memberService } from '@/services'
 import type { Member } from '@/types'
 import type { MemberFormData } from '@/services/memberService'
 import { DataTable, BaseButton, BaseCard, BaseBadge, BaseModal, BaseInput, BaseSelect, SearchInput, ConfirmDialog } from '@/components/common'
-import { Plus, Edit, Trash2, QrCode, Eye, Download, Ban, CheckCircle, RefreshCw, DollarSign, FileText, CreditCard } from 'lucide-vue-next'
+import { Plus, Edit, Trash2, QrCode, Eye, Download, Ban, CheckCircle, RefreshCw, HandCoins } from 'lucide-vue-next'
 import QrcodeVue from 'qrcode.vue'
 import { format } from 'date-fns'
 import { id as localeId } from 'date-fns/locale'
+
+const router = useRouter()
 
 // State
 const members = ref<Member[]>([])
@@ -19,22 +22,12 @@ const isDetailModalOpen = ref(false)
 const isQRModalOpen = ref(false)
 const isDeleteDialogOpen = ref(false)
 const isBlockDialogOpen = ref(false)
-const isFineModalOpen = ref(false)
-const isFineDetailModalOpen = ref(false)
 const editingMember = ref<Member | null>(null)
 const selectedMember = ref<Member | null>(null)
 const isLoading = ref(false)
 const isSaving = ref(false)
-const isLoadingFines = ref(false)
-const isPayingFine = ref(false)
 const error = ref<string | null>(null)
 const qrPassword = ref('')
-
-// Fine payment state
-const finePaymentAmount = ref<number>(0)
-const paymentMethod = ref<'cash' | 'transfer'>('cash')
-const paymentNotes = ref('')
-const fineDetails = ref<any>(null)
 
 // Pagination
 const currentPage = ref(1)
@@ -49,7 +42,7 @@ const formData = ref<MemberFormData>({
   password: '',
   phone: '',
   address: '',
-  type: 'mahasiswa'
+  type: 'Mahasiswa'
 })
 
 // Fetch members
@@ -165,6 +158,14 @@ const confirmToggleBlock = (member: Member) => {
   isBlockDialogOpen.value = true
 }
 
+const goToFines = (member?: Member) => {
+  const search = member?.member_id || member?.name || ''
+  router.push({
+    path: '/fines',
+    query: search ? { search } : undefined
+  })
+}
+
 const handleSave = async () => {
   isSaving.value = true
   error.value = null
@@ -211,83 +212,6 @@ const handleToggleBlock = async () => {
     console.error('Error updating status:', err)
     error.value = err.response?.data?.message || 'Gagal mengubah status member'
   }
-}
-
-// Fine methods
-const openFineModal = (member: Member) => {
-  selectedMember.value = member
-  finePaymentAmount.value = member.total_fines || 0
-  paymentMethod.value = 'cash'
-  paymentNotes.value = ''
-  isFineModalOpen.value = true
-}
-
-const openFineDetailModal = async (member: Member) => {
-  selectedMember.value = member
-  isFineDetailModalOpen.value = true
-  isLoadingFines.value = true
-  fineDetails.value = null
-  
-  try {
-    const response = await memberService.getFineDetails(member.id)
-    if (response.success) {
-      fineDetails.value = response.data
-    }
-  } catch (err: any) {
-    console.error('Error loading fine details:', err)
-    error.value = 'Gagal memuat detail denda'
-  } finally {
-    isLoadingFines.value = false
-  }
-}
-
-const handlePayFine = async () => {
-  if (!selectedMember.value || finePaymentAmount.value <= 0) return
-  
-  isPayingFine.value = true
-  error.value = null
-  
-  try {
-    await memberService.payFine(selectedMember.value.id, {
-      amount: finePaymentAmount.value,
-      payment_method: paymentMethod.value,
-      notes: paymentNotes.value || undefined
-    })
-    isFineModalOpen.value = false
-    fetchMembers()
-  } catch (err: any) {
-    console.error('Error paying fine:', err)
-    error.value = err.response?.data?.message || 'Gagal memproses pembayaran denda'
-  } finally {
-    isPayingFine.value = false
-  }
-}
-
-const paymentMethodOptions = [
-  { value: 'cash', label: 'Tunai' },
-  { value: 'transfer', label: 'Transfer' }
-]
-
-const getConditionLabel = (condition: string) => {
-  const labels: Record<string, string> = {
-    'good': 'Baik',
-    'fair': 'Cukup Baik',
-    'poor': 'Kurang Baik',
-    'damaged': 'Rusak',
-    'lost': 'Hilang'
-  }
-  return labels[condition] || condition
-}
-
-const getConditionColor = (condition: string) => {
-  const colors: Record<string, string> = {
-    'good': 'text-green-600',
-    'fair': 'text-blue-600',
-    'poor': 'text-amber-600',
-    'damaged': 'text-red-600',
-    'lost': 'text-red-700'
-  }
-  return colors[condition] || 'text-gray-600'
 }
 
 const getQRData = (member: Member) => {
@@ -424,19 +348,10 @@ const formatDate = (date: string) => format(new Date(date), 'dd MMM yyyy', { loc
               v-if="(row.total_fines || 0) > 0" 
               variant="ghost" 
               size="sm" 
-              @click.stop="openFineModal(row)"
-              title="Bayar Denda"
+              @click.stop="goToFines(row)"
+              title="Kelola di Halaman Denda"
             >
-              <DollarSign class="w-4 h-4 text-green-600" />
-            </BaseButton>
-            <BaseButton
-              v-if="(row.total_fines || 0) > 0"
-              variant="ghost"
-              size="sm"
-              @click.stop="openFineDetailModal(row)"
-              title="Detail Denda"
-            >
-              <FileText class="w-4 h-4 text-blue-600" />
+              <HandCoins class="w-4 h-4 text-amber-600" />
             </BaseButton>
           </div>
         </template>
@@ -571,14 +486,10 @@ const formatDate = (date: string) => format(new Date(date), 'dd MMM yyyy', { loc
               {{ formatCurrency(selectedMember.total_fines || 0) }}
             </p>
             <p class="text-sm text-gray-500">Total Denda</p>
-            <div v-if="(selectedMember.total_fines || 0) > 0" class="mt-2 flex gap-1 justify-center">
-              <BaseButton size="sm" @click="isDetailModalOpen = false; openFineModal(selectedMember!)">
-                <DollarSign class="w-3 h-3" />
-                Bayar
-              </BaseButton>
-              <BaseButton variant="secondary" size="sm" @click="isDetailModalOpen = false; openFineDetailModal(selectedMember!)">
-                <FileText class="w-3 h-3" />
-                Detail
+            <div v-if="(selectedMember.total_fines || 0) > 0" class="mt-2 flex justify-center">
+              <BaseButton size="sm" @click="isDetailModalOpen = false; goToFines(selectedMember!)">
+                <HandCoins class="w-3 h-3" />
+                Kelola Denda
               </BaseButton>
             </div>
           </div>
@@ -629,237 +540,6 @@ const formatDate = (date: string) => format(new Date(date), 'dd MMM yyyy', { loc
           Download QR Code
         </BaseButton>
       </div>
-    </BaseModal>
-
-    <!-- Fine Payment Modal -->
-    <BaseModal
-      :is-open="isFineModalOpen"
-      title="Pembayaran Denda"
-      size="md"
-      @close="isFineModalOpen = false"
-    >
-      <div v-if="selectedMember" class="space-y-5">
-        <!-- Member Info -->
-        <div class="flex items-center gap-4 p-4 bg-gray-50 rounded-xl">
-          <img 
-            :src="selectedMember.photo || `https://ui-avatars.com/api/?name=${encodeURIComponent(selectedMember.name)}&background=10b981&color=fff`" 
-            :alt="selectedMember.name" 
-            class="w-12 h-12 rounded-full object-cover" 
-          />
-          <div>
-            <p class="font-semibold text-gray-900">{{ selectedMember.name }}</p>
-            <p class="text-sm text-gray-500">{{ selectedMember.member_id || selectedMember.memberID }}</p>
-          </div>
-          <div class="ml-auto text-right">
-            <p class="text-sm text-gray-500">Denda Tertunggak</p>
-            <p class="text-xl font-bold text-red-600">{{ formatCurrency(selectedMember.total_fines || 0) }}</p>
-          </div>
-        </div>
-
-        <!-- Payment Form -->
-        <div class="space-y-4">
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">Jumlah Pembayaran</label>
-            <div class="relative">
-              <span class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm">Rp</span>
-              <input 
-                v-model.number="finePaymentAmount" 
-                type="number" 
-                min="1" 
-                :max="selectedMember.total_fines || 0"
-                class="w-full pl-10 pr-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-lg font-semibold"
-                placeholder="0"
-              />
-            </div>
-            <div class="flex gap-2 mt-2">
-              <button 
-                type="button" 
-                @click="finePaymentAmount = selectedMember.total_fines || 0"
-                class="px-3 py-1 text-xs font-medium bg-red-50 text-red-600 rounded-full hover:bg-red-100 transition-colors"
-              >
-                Bayar Lunas
-              </button>
-              <button 
-                v-if="(selectedMember.total_fines || 0) > 10000"
-                type="button" 
-                @click="finePaymentAmount = Math.ceil((selectedMember.total_fines || 0) / 2)"
-                class="px-3 py-1 text-xs font-medium bg-amber-50 text-amber-600 rounded-full hover:bg-amber-100 transition-colors"
-              >
-                Bayar Setengah
-              </button>
-            </div>
-          </div>
-
-          <BaseSelect 
-            v-model="paymentMethod" 
-            label="Metode Pembayaran" 
-            :options="paymentMethodOptions" 
-          />
-
-          <div>
-            <label class="block text-sm font-medium text-gray-700 mb-1">Catatan (Opsional)</label>
-            <textarea 
-              v-model="paymentNotes" 
-              rows="2" 
-              class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 text-sm"
-              placeholder="Tambahkan catatan pembayaran..."
-            ></textarea>
-          </div>
-        </div>
-
-        <!-- Payment Summary -->
-        <div class="p-4 bg-green-50 border border-green-200 rounded-xl space-y-2">
-          <div class="flex justify-between text-sm">
-            <span class="text-gray-600">Denda Saat Ini</span>
-            <span class="font-medium">{{ formatCurrency(selectedMember.total_fines || 0) }}</span>
-          </div>
-          <div class="flex justify-between text-sm">
-            <span class="text-gray-600">Jumlah Bayar</span>
-            <span class="font-medium text-green-600">- {{ formatCurrency(finePaymentAmount || 0) }}</span>
-          </div>
-          <hr class="border-green-200" />
-          <div class="flex justify-between font-semibold">
-            <span>Sisa Denda</span>
-            <span :class="(selectedMember.total_fines || 0) - (finePaymentAmount || 0) > 0 ? 'text-red-600' : 'text-green-600'">
-              {{ formatCurrency(Math.max(0, (selectedMember.total_fines || 0) - (finePaymentAmount || 0))) }}
-            </span>
-          </div>
-        </div>
-      </div>
-      <template #footer>
-        <div class="flex justify-end gap-3">
-          <BaseButton variant="secondary" @click="isFineModalOpen = false">Batal</BaseButton>
-          <BaseButton 
-            :loading="isPayingFine" 
-            :disabled="!finePaymentAmount || finePaymentAmount <= 0 || finePaymentAmount > (selectedMember?.total_fines || 0)"
-            @click="handlePayFine"
-          >
-            <CreditCard class="w-4 h-4" />
-            Bayar {{ formatCurrency(finePaymentAmount || 0) }}
-          </BaseButton>
-        </div>
-      </template>
-    </BaseModal>
-
-    <!-- Fine Detail Modal -->
-    <BaseModal
-      :is-open="isFineDetailModalOpen"
-      :title="`Detail Denda - ${selectedMember?.name || ''}`"
-      size="lg"
-      @close="isFineDetailModalOpen = false"
-    >
-      <div v-if="isLoadingFines" class="flex items-center justify-center py-12">
-        <RefreshCw class="w-6 h-6 animate-spin text-primary-500" />
-        <span class="ml-2 text-gray-500">Memuat detail denda...</span>
-      </div>
-
-      <div v-else-if="fineDetails" class="space-y-6">
-        <!-- Summary Cards -->
-        <div class="grid grid-cols-3 gap-4">
-          <div class="p-4 bg-red-50 rounded-xl text-center">
-            <p class="text-2xl font-bold text-red-600">{{ formatCurrency(fineDetails.outstanding_fines || 0) }}</p>
-            <p class="text-sm text-red-500 mt-1">Denda Tertunggak</p>
-          </div>
-          <div class="p-4 bg-amber-50 rounded-xl text-center">
-            <p class="text-2xl font-bold text-amber-600">{{ formatCurrency(fineDetails.total_fines_charged || 0) }}</p>
-            <p class="text-sm text-amber-500 mt-1">Total Denda Dikenakan</p>
-          </div>
-          <div class="p-4 bg-green-50 rounded-xl text-center">
-            <p class="text-2xl font-bold text-green-600">{{ formatCurrency(fineDetails.total_fines_paid || 0) }}</p>
-            <p class="text-sm text-green-500 mt-1">Total Sudah Dibayar</p>
-          </div>
-        </div>
-
-        <!-- Borrowings with Fines -->
-        <div v-if="fineDetails.borrowings_with_fines?.length">
-          <h3 class="text-sm font-semibold text-gray-700 mb-3 flex items-center gap-2">
-            <FileText class="w-4 h-4" />
-            Peminjaman Bermasalah
-          </h3>
-          <div class="space-y-3">
-            <div 
-              v-for="borrowing in fineDetails.borrowings_with_fines" 
-              :key="borrowing.id"
-              class="p-4 border border-gray-200 rounded-xl hover:border-gray-300 transition-colors"
-            >
-              <div class="flex items-start justify-between">
-                <div class="flex-1">
-                  <p class="font-medium text-gray-900">{{ borrowing.book?.title || 'Buku tidak ditemukan' }}</p>
-                  <div class="flex flex-wrap gap-x-4 gap-y-1 mt-1 text-sm text-gray-500">
-                    <span>Pinjam: {{ formatDate(borrowing.borrow_date) }}</span>
-                    <span>Kembali: {{ borrowing.return_date ? formatDate(borrowing.return_date) : '-' }}</span>
-                    <span v-if="borrowing.days_overdue > 0" class="text-red-500">Terlambat {{ borrowing.days_overdue }} hari</span>
-                    <span 
-                      v-if="borrowing.book_condition && borrowing.book_condition !== 'good'" 
-                      :class="getConditionColor(borrowing.book_condition)"
-                    >
-                      Kondisi: {{ getConditionLabel(borrowing.book_condition) }}
-                    </span>
-                  </div>
-                </div>
-                <div class="text-right ml-4">
-                  <p class="text-lg font-bold text-red-600">{{ formatCurrency(borrowing.fine_amount || borrowing.calculated_fine || 0) }}</p>
-                  <BaseBadge :variant="borrowing.status === 'returned' ? 'success' : borrowing.status === 'overdue' ? 'danger' : 'warning'" class="mt-1">
-                    {{ borrowing.status === 'returned' ? 'Dikembalikan' : borrowing.status === 'overdue' ? 'Terlambat' : borrowing.status }}
-                  </BaseBadge>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Payment History -->
-        <div v-if="fineDetails.payment_history?.length">
-          <h3 class="text-sm font-semibold text-gray-700 mb-3 flex items-center gap-2">
-            <CreditCard class="w-4 h-4" />
-            Riwayat Pembayaran
-          </h3>
-          <div class="overflow-hidden rounded-xl border border-gray-200">
-            <table class="w-full text-sm">
-              <thead class="bg-gray-50">
-                <tr>
-                  <th class="px-4 py-3 text-left font-medium text-gray-600">Tanggal</th>
-                  <th class="px-4 py-3 text-left font-medium text-gray-600">Jumlah</th>
-                  <th class="px-4 py-3 text-left font-medium text-gray-600">Metode</th>
-                  <th class="px-4 py-3 text-left font-medium text-gray-600">Petugas</th>
-                  <th class="px-4 py-3 text-left font-medium text-gray-600">Catatan</th>
-                </tr>
-              </thead>
-              <tbody class="divide-y divide-gray-100">
-                <tr v-for="payment in fineDetails.payment_history" :key="payment.id" class="hover:bg-gray-50">
-                  <td class="px-4 py-3 text-gray-700">{{ formatDate(payment.created_at) }}</td>
-                  <td class="px-4 py-3 font-semibold text-green-600">{{ formatCurrency(payment.amount) }}</td>
-                  <td class="px-4 py-3">
-                    <BaseBadge :variant="payment.payment_method === 'cash' ? 'success' : 'info'">
-                      {{ payment.payment_method === 'cash' ? 'Tunai' : 'Transfer' }}
-                    </BaseBadge>
-                  </td>
-                  <td class="px-4 py-3 text-gray-600">{{ payment.processed_by_user?.name || '-' }}</td>
-                  <td class="px-4 py-3 text-gray-500">{{ payment.notes || '-' }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Empty State -->
-        <div v-if="!fineDetails.borrowings_with_fines?.length && !fineDetails.payment_history?.length" class="text-center py-8">
-          <p class="text-gray-400">Tidak ada data denda</p>
-        </div>
-      </div>
-
-      <template #footer>
-        <div class="flex justify-between">
-          <BaseButton 
-            v-if="(selectedMember?.total_fines || 0) > 0" 
-            @click="isFineDetailModalOpen = false; openFineModal(selectedMember!)"
-          >
-            <DollarSign class="w-4 h-4" />
-            Bayar Denda
-          </BaseButton>
-          <BaseButton variant="secondary" @click="isFineDetailModalOpen = false">Tutup</BaseButton>
-        </div>
-      </template>
     </BaseModal>
 
     <!-- Delete Confirmation -->

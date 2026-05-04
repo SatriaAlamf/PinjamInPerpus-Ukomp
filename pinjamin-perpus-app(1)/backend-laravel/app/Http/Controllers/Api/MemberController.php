@@ -3,9 +3,11 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\FineCase;
+use App\Models\FineTransaction;
 use App\Models\Member;
-use App\Models\FinePayment;
 use App\Models\Notification;
+use App\Services\Fines\FineManagementService;
 use App\Traits\ApiResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -13,6 +15,10 @@ use Illuminate\Support\Facades\Hash;
 class MemberController extends Controller
 {
     use ApiResponse;
+
+    public function __construct(private readonly FineManagementService $fineManagement)
+    {
+    }
 
     /**
      * Get all members with filters
@@ -291,44 +297,59 @@ class MemberController extends Controller
     {
         $request->validate([
             'amount' => 'required|numeric|min:1',
-            'payment_method' => 'sometimes|in:cash,transfer',
+            'payment_method' => 'sometimes|string|max:60',
             'notes' => 'sometimes|string|max:255',
         ]);
+
+        $this->fineManagement->syncMemberOutstandingFines($member);
 
         if ($request->amount > $member->fines) {
             return $this->errorResponse('Jumlah pembayaran melebihi total denda', 422);
         }
 
-        $finesBefore = $member->fines;
+        $remaining = (int) $request->amount;
+        $payments = [];
 
-        $member->decrement('fines', $request->amount);
+        /** @var \Illuminate\Database\Eloquent\Collection<int, \App\Models\FineCase> $openFineCases */
+        $openFineCases = FineCase::where('member_id', $member->id)
+            ->where('outstanding_amount', '>', 0)
+            ->whereNotIn('status', ['paid', 'cancelled'])
+            ->orderBy('issued_at')
+            ->orderBy('id')
+            ->get();
 
-        $finesAfter = $member->fresh()->fines;
+        foreach ($openFineCases as $fineCase) {
+            if ($remaining <= 0) {
+                break;
+            }
 
-        // Record payment history
-        $payment = FinePayment::create([
-            'member_id' => $member->id,
-            'processed_by' => $request->user()->id,
-            'amount' => $request->amount,
-            'member_fines_before' => $finesBefore,
-            'member_fines_after' => $finesAfter,
-            'payment_method' => $request->get('payment_method', 'cash'),
-            'notes' => $request->get('notes'),
-        ]);
+            $payAmount = min($remaining, $fineCase->outstanding_amount);
+            $payments[] = $this->fineManagement->applyManualPayment(
+                $fineCase,
+                $payAmount,
+                $request->get('payment_method', 'cash'),
+                $request->user()->id,
+                $request->get('notes')
+            );
+
+            $remaining -= $payAmount;
+        }
+
+        $member = $member->fresh();
 
         // Send notification
         Notification::createForMember(
             $member->id,
             'Pembayaran Denda',
-            'Pembayaran denda sebesar Rp ' . number_format($request->amount, 0, ',', '.') . ' berhasil. Sisa denda: Rp ' . number_format($finesAfter, 0, ',', '.'),
+            'Pembayaran denda sebesar Rp ' . number_format($request->amount, 0, ',', '.') . ' berhasil. Sisa denda: Rp ' . number_format($member->fines, 0, ',', '.'),
             'fine'
         );
 
         return $this->successResponse([
-            'payment' => $payment->load('processedBy:id,name'),
-            'member' => $member->fresh(),
+            'payments' => collect($payments)->map(fn ($tx) => $tx->load('processedByUser:id,name')),
+            'member' => $member,
             'paid_amount' => $request->amount,
-            'remaining_fines' => $finesAfter,
+            'remaining_fines' => $member->fines,
         ], 'Pembayaran denda berhasil');
     }
 
@@ -337,46 +358,48 @@ class MemberController extends Controller
      */
     public function fineDetails(Request $request, Member $member)
     {
-        // Borrowings with fines
-        $borrowingsWithFines = $member->borrowings()
-            ->where('fine', '>', 0)
-            ->with('book:id,title,author,cover')
-            ->orderBy('return_date', 'desc')
+        $this->fineManagement->syncMemberOutstandingFines($member);
+
+        $fineCases = FineCase::where('member_id', $member->id)
+            ->with(['borrowing.book:id,title,author,cover', 'charges'])
+            ->orderByDesc('issued_at')
             ->get()
-            ->map(function ($borrowing) {
+            ->map(function ($fineCase) {
                 return [
-                    'id' => $borrowing->id,
-                    'book_title' => $borrowing->book->title ?? 'Buku tidak tersedia',
-                    'book_author' => $borrowing->book->author ?? '',
-                    'borrow_date' => $borrowing->borrow_date->format('Y-m-d'),
-                    'return_date' => $borrowing->return_date?->format('Y-m-d'),
-                    'fine' => $borrowing->fine,
-                    'book_condition' => $borrowing->book_condition,
-                    'status' => $borrowing->status,
+                    'id' => $fineCase->id,
+                    'code' => $fineCase->code,
+                    'book_title' => $fineCase->borrowing?->book?->title ?? 'Denda manual',
+                    'book_author' => $fineCase->borrowing?->book?->author ?? '',
+                    'borrow_date' => $fineCase->borrowing?->borrow_date?->format('Y-m-d'),
+                    'return_date' => $fineCase->borrowing?->return_date?->format('Y-m-d'),
+                    'fine' => $fineCase->subtotal_amount,
+                    'outstanding' => $fineCase->outstanding_amount,
+                    'book_condition' => $fineCase->borrowing?->book_condition,
+                    'status' => $fineCase->status,
+                    'charges' => $fineCase->charges,
                 ];
             });
 
         // Payment history
-        $payments = FinePayment::where('member_id', $member->id)
-            ->with('processedBy:id,name')
+        $payments = FineTransaction::where('member_id', $member->id)
+            ->with('processedByUser:id,name')
             ->orderBy('created_at', 'desc')
             ->get()
             ->map(function ($payment) {
                 return [
                     'id' => $payment->id,
-                    'amount' => $payment->amount,
-                    'payment_method' => $payment->payment_method,
+                    'payment_code' => $payment->payment_code,
+                    'amount' => $payment->paid_amount,
+                    'payment_method' => $payment->method === 'manual' ? ($payment->manual_method ?? 'manual') : 'midtrans',
+                    'status' => $payment->status,
                     'notes' => $payment->notes,
-                    'processed_by' => $payment->processedBy->name ?? 'Staff',
-                    'fines_before' => $payment->member_fines_before,
-                    'fines_after' => $payment->member_fines_after,
+                    'processed_by' => $payment->processedByUser->name ?? 'System',
                     'created_at' => $payment->created_at->format('Y-m-d H:i:s'),
                 ];
             });
 
-        // Total fines from borrowings
-        $totalFinesCharged = $member->borrowings()->sum('fine');
-        $totalFinesPaid = FinePayment::where('member_id', $member->id)->sum('amount');
+        $totalFinesCharged = (int) FineCase::where('member_id', $member->id)->sum('subtotal_amount');
+        $totalFinesPaid = (int) FineTransaction::where('member_id', $member->id)->where('status', 'paid')->sum('paid_amount');
 
         return $this->successResponse([
             'member_id' => $member->id,
@@ -384,7 +407,7 @@ class MemberController extends Controller
             'outstanding_fines' => $member->fines,
             'total_fines_charged' => $totalFinesCharged,
             'total_fines_paid' => $totalFinesPaid,
-            'borrowings_with_fines' => $borrowingsWithFines,
+            'borrowings_with_fines' => $fineCases,
             'payment_history' => $payments,
         ], 'Detail denda member');
     }

@@ -102,9 +102,15 @@ class SettingController extends Controller
     {
         $ruleKeys = [
             'fine_per_day',
+            'fine_grace_days',
+            'max_fine_per_book',
+            'fine_damage_mode',
+            'fine_damage_percentage',
+            'fine_lost_mode',
+            'fine_damaged',
+            'fine_lost',
             'max_extensions',
             'extension_days',
-            'damage_fine',
         ];
 
         // Member type specific rules
@@ -148,9 +154,15 @@ class SettingController extends Controller
             'library_phone' => '021-12345678',
             'library_email' => 'info@pinjaminperpus.com',
             'fine_per_day' => '1000',
+            'fine_grace_days' => '0',
+            'max_fine_per_book' => '50000',
+            'fine_damage_mode' => 'fixed',
+            'fine_damage_percentage' => '50',
+            'fine_lost_mode' => 'replacement_cost',
+            'fine_damaged' => '50000',
+            'fine_lost' => '100000',
             'max_extensions' => '2',
             'extension_days' => '7',
-            'damage_fine' => '50000',
             'opening_hours' => 'Senin-Jumat: 08:00-17:00, Sabtu: 08:00-12:00',
         ];
 

@@ -403,6 +403,37 @@ interface ApiService {
         @Path("id") borrowingId: Int
     ): Response<ApiResponse<List<ExtensionResponse>>>
 
+    // ==================== FINES (AUTH REQUIRED) ====================
+
+    /**
+     * Get member fines list
+     * GET /api/mobile/fines
+     */
+    @GET("mobile/fines")
+    suspend fun getFineCases(
+        @Query("status") status: String? = null,
+        @Query("per_page") perPage: Int? = null,
+        @Query("page") page: Int? = null
+    ): Response<PaginatedResponse<FineCaseResponse>>
+
+    /**
+     * Get fine case detail
+     * GET /api/mobile/fines/{id}
+     */
+    @GET("mobile/fines/{id}")
+    suspend fun getFineCaseDetail(
+        @Path("id") fineCaseId: Int
+    ): Response<ApiResponse<FineCaseResponse>>
+
+    /**
+     * Initiate Midtrans payment for a fine case
+     * POST /api/mobile/fines/{id}/pay-midtrans
+     */
+    @POST("mobile/fines/{id}/pay-midtrans")
+    suspend fun createFineMidtransPayment(
+        @Path("id") fineCaseId: Int
+    ): Response<ApiResponse<FinePaymentInitiationResponse>>
+
     // ==================== NOTIFICATIONS (AUTH REQUIRED) ====================
 
     /**

@@ -13,6 +13,7 @@ export { default as confirmationService } from './confirmationService'
 export { default as notificationService } from './notificationService'
 export { default as userService } from './userService'
 export { default as mediaService } from './mediaService'
+export { default as fineService } from './fineService'
 
 // Export types
 export type { ApiResponse, PaginatedResponse } from './api'

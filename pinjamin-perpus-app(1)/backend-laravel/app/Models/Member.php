@@ -24,6 +24,7 @@ class Member extends Authenticatable
         'address',
         'type',
         'status',
+        'is_blocked_by_fine',
         'photo',
         'identity_card',
         'membership_contact_email',
@@ -51,6 +52,7 @@ class Member extends Authenticatable
         return [
             'password' => 'hashed',
             'fines' => 'integer',
+            'is_blocked_by_fine' => 'boolean',
             'fcm_token_updated_at' => 'datetime',
             'membership_requested_at' => 'datetime',
         ];
@@ -130,6 +132,22 @@ class Member extends Authenticatable
     public function reviewLikes()
     {
         return $this->hasMany(ReviewLike::class);
+    }
+
+    /**
+     * Get structured fine cases for this member
+     */
+    public function fineCases()
+    {
+        return $this->hasMany(FineCase::class);
+    }
+
+    /**
+     * Get fine payment transactions for this member
+     */
+    public function fineTransactions()
+    {
+        return $this->hasMany(FineTransaction::class);
     }
 
     /**

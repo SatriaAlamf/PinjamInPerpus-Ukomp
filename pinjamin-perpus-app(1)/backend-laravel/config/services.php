@@ -58,4 +58,16 @@ return [
         'logo_url' => env('NOTIFICATION_LOGO_URL'),
     ],
 
+    'midtrans' => [
+        'merchant_id' => env('MIDTRANS_MERCHANT_ID'),
+        'server_key' => env('MIDTRANS_SERVER_KEY'),
+        'client_key' => env('MIDTRANS_CLIENT_KEY'),
+        'is_production' => env('MIDTRANS_IS_PRODUCTION', false),
+        'base_url' => env('MIDTRANS_BASE_URL', 'https://app.sandbox.midtrans.com'),
+        'api_base_url' => env('MIDTRANS_API_BASE_URL', 'https://api.sandbox.midtrans.com'),
+        'callback_base_url' => env('MIDTRANS_CALLBACK_BASE_URL'),
+        'enabled_payments' => env('MIDTRANS_ENABLED_PAYMENTS'),
+        'expiry_minutes' => env('MIDTRANS_EXPIRY_MINUTES', 60),
+    ],
+
 ];

@@ -10,6 +10,11 @@ return new class extends Migration
      */
     public function up(): void
     {
+        if (DB::getDriverName() === 'sqlite') {
+            // SQLite does not support MODIFY ENUM syntax.
+            return;
+        }
+
         DB::statement("
             ALTER TABLE `notifications`
             MODIFY `type` ENUM(
@@ -37,6 +42,11 @@ return new class extends Migration
      */
     public function down(): void
     {
+        if (DB::getDriverName() === 'sqlite') {
+            // No-op for sqlite.
+            return;
+        }
+
         DB::statement("
             ALTER TABLE `notifications`
             MODIFY `type` ENUM(

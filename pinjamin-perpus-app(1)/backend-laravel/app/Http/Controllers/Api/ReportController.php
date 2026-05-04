@@ -5,12 +5,12 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\Book;
 use App\Models\Borrowing;
-use App\Models\Category;
+use App\Models\FineCase;
+use App\Models\FineTransaction;
 use App\Models\Member;
 use App\Traits\ApiResponse;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 class ReportController extends Controller
 {
@@ -64,7 +64,7 @@ class ReportController extends Controller
         });
 
         // Export to CSV if requested
-        if ($request->format === 'csv') {
+        if ($request->input('format') === 'csv') {
             return $this->exportBorrowingsCsv($borrowings, $summary);
         }
 
@@ -121,7 +121,7 @@ class ReportController extends Controller
         });
 
         // Export to CSV if requested
-        if ($request->format === 'csv') {
+        if ($request->input('format') === 'csv') {
             return $this->exportMembersCsv($members, $summary);
         }
 
@@ -157,8 +157,6 @@ class ReportController extends Controller
 
         // Add availability info
         $books = $books->map(function ($book) {
-            $book->available_stock = $book->available_stock;
-            $book->average_rating = $book->average_rating;
             return $book;
         });
 
@@ -191,7 +189,7 @@ class ReportController extends Controller
         });
 
         // Export to CSV if requested
-        if ($request->format === 'csv') {
+        if ($request->input('format') === 'csv') {
             return $this->exportBooksCsv($books, $summary);
         }
 
@@ -216,19 +214,20 @@ class ReportController extends Controller
         $startDate = Carbon::parse($request->start_date)->startOfDay();
         $endDate = Carbon::parse($request->end_date)->endOfDay();
 
-        // Get fines from returned borrowings
-        $finesData = Borrowing::with(['member:id,member_id,name', 'book:id,title'])
-            ->where('status', 'returned')
-            ->where('fine', '>', 0)
-            ->whereBetween('return_date', [$startDate, $endDate])
-            ->orderBy('return_date', 'desc')
+        $finesData = FineCase::with(['member:id,member_id,name', 'borrowing.book:id,title', 'charges'])
+            ->whereBetween('issued_at', [$startDate, $endDate])
+            ->orderBy('issued_at', 'desc')
+            ->get();
+
+        $paidTransactions = FineTransaction::where('status', 'paid')
+            ->whereBetween('paid_at', [$startDate, $endDate])
             ->get();
 
         // Summary
         $summary = [
-            'total_fines_collected' => $finesData->sum('fine'),
-            'total_transactions' => $finesData->count(),
-            'average_fine' => $finesData->count() > 0 ? round($finesData->avg('fine'), 2) : 0,
+            'total_fines_collected' => (int) $paidTransactions->sum('paid_amount'),
+            'total_transactions' => $paidTransactions->count(),
+            'average_fine' => $finesData->count() > 0 ? round($finesData->avg('subtotal_amount'), 2) : 0,
             'outstanding_fines' => Member::sum('fines'),
             'date_range' => [
                 'start' => $startDate->toDateString(),
@@ -237,17 +236,17 @@ class ReportController extends Controller
         ];
 
         // Daily breakdown
-        $dailyFines = $finesData->groupBy(function ($item) {
-            return $item->return_date->format('Y-m-d');
+        $dailyFines = $paidTransactions->groupBy(function ($item) {
+            return optional($item->paid_at)->format('Y-m-d');
         })->map(function ($items) {
             return [
                 'count' => $items->count(),
-                'total' => $items->sum('fine'),
+                'total' => $items->sum('paid_amount'),
             ];
         });
 
         // Export to CSV if requested
-        if ($request->format === 'csv') {
+        if ($request->input('format') === 'csv') {
             return $this->exportFinesCsv($finesData, $summary);
         }
 
@@ -275,10 +274,11 @@ class ReportController extends Controller
             ->get();
 
         // Calculate fines
-        $borrowings = $borrowings->map(function ($borrowing) {
-            $borrowing->days_overdue = abs($borrowing->days_remaining);
-            $borrowing->calculated_fine = $borrowing->calculateFine();
-            return $borrowing;
+        $borrowings = $borrowings->map(function (Borrowing $borrowing) {
+            return array_merge($borrowing->toArray(), [
+                'days_overdue' => abs($borrowing->days_remaining),
+                'calculated_fine' => $borrowing->calculateFine(),
+            ]);
         });
 
         // Summary
@@ -290,10 +290,10 @@ class ReportController extends Controller
 
         // By days overdue breakdown
         $byDaysOverdue = [
-            '1-7 days' => $borrowings->filter(function ($b) { return $b->days_overdue >= 1 && $b->days_overdue <= 7; })->count(),
-            '8-14 days' => $borrowings->filter(function ($b) { return $b->days_overdue >= 8 && $b->days_overdue <= 14; })->count(),
-            '15-30 days' => $borrowings->filter(function ($b) { return $b->days_overdue >= 15 && $b->days_overdue <= 30; })->count(),
-            '30+ days' => $borrowings->filter(function ($b) { return $b->days_overdue > 30; })->count(),
+            '1-7 days' => $borrowings->filter(function ($b) { return $b['days_overdue'] >= 1 && $b['days_overdue'] <= 7; })->count(),
+            '8-14 days' => $borrowings->filter(function ($b) { return $b['days_overdue'] >= 8 && $b['days_overdue'] <= 14; })->count(),
+            '15-30 days' => $borrowings->filter(function ($b) { return $b['days_overdue'] >= 15 && $b['days_overdue'] <= 30; })->count(),
+            '30+ days' => $borrowings->filter(function ($b) { return $b['days_overdue'] > 30; })->count(),
         ];
 
         return $this->successResponse([
@@ -436,17 +436,20 @@ class ReportController extends Controller
             $file = fopen('php://output', 'w');
             
             // Header
-            fputcsv($file, ['ID', 'Member ID', 'Nama Anggota', 'Judul Buku', 'Tanggal Kembali', 'Denda (Rp)']);
+            fputcsv($file, ['ID Denda', 'Kode Denda', 'Member ID', 'Nama Anggota', 'Judul Buku', 'Tanggal Terbit', 'Total Denda (Rp)', 'Outstanding (Rp)', 'Status']);
             
             // Data
             foreach ($finesData as $f) {
                 fputcsv($file, [
                     $f->id,
+                    $f->code,
                     $f->member->member_id ?? '',
                     $f->member->name ?? '',
-                    $f->book->title ?? '',
-                    $f->return_date->format('Y-m-d'),
-                    $f->fine,
+                    $f->borrowing?->book?->title ?? '-',
+                    optional($f->issued_at)->format('Y-m-d') ?? '-',
+                    $f->subtotal_amount,
+                    $f->outstanding_amount,
+                    $f->status,
                 ]);
             }
             

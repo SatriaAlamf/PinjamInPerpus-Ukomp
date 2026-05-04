@@ -18,6 +18,8 @@ import com.pinjaminperpus.mobile_android.ui.components.BottomNavItem
 import com.pinjaminperpus.mobile_android.ui.components.PinjamInBottomNavBar
 import com.pinjaminperpus.mobile_android.ui.screens.catalog.CatalogScreen
 import com.pinjaminperpus.mobile_android.ui.screens.detail.BookDetailScreen
+import com.pinjaminperpus.mobile_android.ui.screens.fine.FinePaymentHistoryScreen
+import com.pinjaminperpus.mobile_android.ui.screens.fine.FinePaymentScreen
 import com.pinjaminperpus.mobile_android.ui.screens.history.HistoryScreen
 import com.pinjaminperpus.mobile_android.ui.screens.home.HomeScreen
 import com.pinjaminperpus.mobile_android.ui.screens.login.LoginScreen
@@ -58,6 +60,16 @@ sealed class Screen(val route: String) {
     data object QRScanner : Screen("qr_scanner?mode={mode}") {
         fun createRoute(mode: ScanMode = ScanMode.BORROW) = "qr_scanner?mode=${mode.name}"
     }
+    data object FinePayment : Screen("fine_payment?borrowingId={borrowingId}") {
+        fun createRoute(borrowingId: Int? = null): String {
+            return if (borrowingId != null && borrowingId > 0) {
+                "fine_payment?borrowingId=$borrowingId"
+            } else {
+                "fine_payment?borrowingId=-1"
+            }
+        }
+    }
+    data object FinePaymentHistory : Screen("fine_payment_history")
 }
 
 @Composable
@@ -250,6 +262,9 @@ fun PinjamInNavigation(
                     onReturnClick = { _ ->
                         navController.navigate(Screen.QRScanner.createRoute(ScanMode.RETURN))
                     },
+                    onOpenFinePayment = { borrowingId ->
+                        navController.navigate(Screen.FinePayment.createRoute(borrowingId))
+                    },
                     onQrScanClick = {
                         navController.navigate(Screen.QRScanner.createRoute())
                     }
@@ -279,7 +294,39 @@ fun PinjamInNavigation(
                     },
                     onHelpClick = {
                         navController.navigate(Screen.Help.route)
+                    },
+                    onFinePaymentClick = {
+                        navController.navigate(Screen.FinePayment.createRoute())
                     }
+                )
+            }
+
+            composable(
+                route = Screen.FinePayment.route,
+                arguments = listOf(
+                    navArgument("borrowingId") {
+                        type = NavType.IntType
+                        defaultValue = -1
+                    }
+                )
+            ) { backStackEntry ->
+                val borrowingIdArg = backStackEntry.arguments?.getInt("borrowingId") ?: -1
+                val borrowingViewModel: BorrowingViewModel = viewModel()
+                FinePaymentScreen(
+                    borrowingViewModel = borrowingViewModel,
+                    initialBorrowingId = borrowingIdArg.takeIf { it > 0 },
+                    onBackClick = { navController.popBackStack() },
+                    onOpenPaymentHistory = {
+                        navController.navigate(Screen.FinePaymentHistory.route)
+                    }
+                )
+            }
+
+            composable(Screen.FinePaymentHistory.route) {
+                val borrowingViewModel: BorrowingViewModel = viewModel()
+                FinePaymentHistoryScreen(
+                    borrowingViewModel = borrowingViewModel,
+                    onBackClick = { navController.popBackStack() }
                 )
             }
             

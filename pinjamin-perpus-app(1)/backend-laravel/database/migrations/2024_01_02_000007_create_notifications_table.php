@@ -27,7 +27,11 @@ return new class extends Migration
                 'extension_approved',
                 'extension_rejected',
                 'registration_approved',
-                'registration_rejected'
+                'registration_rejected',
+                'general',
+                'warning',
+                'fine',
+                'loan'
             ]);
             $table->boolean('is_read')->default(false);
             $table->timestamp('read_at')->nullable();

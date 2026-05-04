@@ -16,7 +16,7 @@ export interface MemberFormData {
   password?: string
   phone?: string
   address?: string
-  type: 'mahasiswa' | 'dosen' | 'staff' | 'umum'
+  type: 'Siswa' | 'Mahasiswa' | 'Dosen' | 'Umum'
   status?: 'active' | 'blocked' | 'pending'
   photo?: string
   membership_expired_at?: string
@@ -90,17 +90,6 @@ const memberService = {
     return response.data
   },
   
-  // Pay fine
-  async payFine(id: number, data: { amount: number; payment_method?: string; notes?: string }): Promise<ApiResponse<any>> {
-    const response = await api.post<ApiResponse<any>>(`/members/${id}/pay-fines`, data)
-    return response.data
-  },
-
-  // Get member fine details
-  async getFineDetails(id: number): Promise<ApiResponse<any>> {
-    const response = await api.get<ApiResponse<any>>(`/members/${id}/fine-details`)
-    return response.data
-  }
 }
 
 export default memberService

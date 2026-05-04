@@ -20,6 +20,7 @@ class Book extends Model
         'isbn',
         'category_id',
         'stock',
+        'replacement_price',
         'description',
         'cover',
         'pages',
@@ -34,6 +35,7 @@ class Book extends Model
         return [
             'publish_year' => 'integer',
             'stock' => 'integer',
+            'replacement_price' => 'integer',
             'pages' => 'integer',
         ];
     }

@@ -27,6 +27,10 @@ class SettingSeeder extends Seeder
             ['key' => 'fine_damaged', 'value' => '50000'],
             ['key' => 'fine_lost', 'value' => '100000'],
             ['key' => 'max_fine_per_book', 'value' => '50000'],
+            ['key' => 'fine_grace_days', 'value' => '0'],
+            ['key' => 'fine_damage_mode', 'value' => 'fixed'],
+            ['key' => 'fine_damage_percentage', 'value' => '50'],
+            ['key' => 'fine_lost_mode', 'value' => 'replacement_cost'],
 
             // Perpanjangan
             ['key' => 'max_extensions', 'value' => '2'],

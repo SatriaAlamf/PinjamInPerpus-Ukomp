@@ -154,8 +154,8 @@ fun BannerCard(
 ) {
     Card(
         modifier = modifier
-            .width(280.dp)
-            .height(160.dp)
+            .fillMaxWidth()
+            .height(168.dp)
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)

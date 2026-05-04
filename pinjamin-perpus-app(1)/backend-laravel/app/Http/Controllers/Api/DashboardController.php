@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\Book;
 use App\Models\Borrowing;
 use App\Models\ExtensionRequest;
+use App\Models\FineCase;
+use App\Models\FineTransaction;
 use App\Models\Member;
 use App\Traits\ApiResponse;
 use Carbon\Carbon;
@@ -209,12 +211,13 @@ class DashboardController extends Controller
      */
     public function finesSummary(Request $request)
     {
-        $totalUnpaidFines = Member::sum('fines');
-        
-        $finesCollectedThisMonth = Borrowing::where('status', 'returned')
-            ->whereMonth('return_date', now()->month)
-            ->whereYear('return_date', now()->year)
-            ->sum('fine');
+        $totalUnpaidFines = (int) FineCase::whereNotIn('status', ['paid', 'cancelled'])
+            ->sum('outstanding_amount');
+
+        $finesCollectedThisMonth = (int) FineTransaction::where('status', 'paid')
+            ->whereMonth('paid_at', now()->month)
+            ->whereYear('paid_at', now()->year)
+            ->sum('paid_amount');
 
         $membersWithFines = Member::where('fines', '>', 0)
             ->select('id', 'member_id', 'name', 'fines')

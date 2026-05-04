@@ -1,11 +1,15 @@
 package com.pinjaminperpus.mobile_android.ui.screens.home
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +33,7 @@ import com.pinjaminperpus.mobile_android.ui.components.*
 import com.pinjaminperpus.mobile_android.ui.theme.*
 import com.pinjaminperpus.mobile_android.ui.viewmodel.AuthViewModel
 import com.pinjaminperpus.mobile_android.ui.viewmodel.HomeViewModel
+import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -63,6 +68,17 @@ fun HomeScreen(
     var selectedCategory by remember { mutableStateOf("Semua") }
 
     val unreadCount = memberStats?.unreadNotifications ?: 0
+    val scrollState = rememberScrollState()
+    val headerOpaqueThreshold = if (banners.isNotEmpty()) 230 else 0
+    val isHeaderOpaque = scrollState.value > headerOpaqueThreshold
+    val headerContainerColor by animateColorAsState(
+        targetValue = if (isHeaderOpaque) Color.White.copy(alpha = 0.98f) else Color.Transparent,
+        label = "home_header_color"
+    )
+    val headerContainerElevation by animateDpAsState(
+        targetValue = if (isHeaderOpaque) 6.dp else 0.dp,
+        label = "home_header_elevation"
+    )
 
     var isRefreshing by remember { mutableStateOf(false) }
     LaunchedEffect(isLoading) {
@@ -77,129 +93,13 @@ fun HomeScreen(
                 homeViewModel.refresh()
             }
         ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .verticalScroll(rememberScrollState())
-        ) {
-            // Top App Bar
-            Row(
+            Column(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .verticalScroll(scrollState)
             ) {
-                // Logo and Title
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Surface(
-                        modifier = Modifier.size(36.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        color = Primary.copy(alpha = 0.1f)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "\uD83D\uDCDA",
-                                style = MaterialTheme.typography.titleMedium
-                            )
-                        }
-                    }
-
-                    Column {
-                        Text(
-                            text = "PinjamIn",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Text(
-                            text = "Perpus",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                // Actions
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Notification Button with Badge
-                    Box {
-                        IconButton(onClick = onNotificationClick) {
-                            Icon(
-                                imageVector = Icons.Default.Notifications,
-                                contentDescription = "Notifications",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (unreadCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .offset(x = (-4).dp, y = 4.dp)
-                                    .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
-                                    .background(Error, RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (unreadCount > 99) "99+" else "$unreadCount",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            }
-                        }
-                    }
-
-                    // Profile Button
-                    Surface(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clickable(onClick = onProfileClick),
-                        shape = CircleShape,
-                        color = Primary.copy(alpha = 0.2f)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (!memberPhoto.isNullOrEmpty()) {
-                                AsyncImage(
-                                    model = memberPhoto,
-                                    contentDescription = "Profile",
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .clip(CircleShape),
-                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                                )
-                            } else {
-                                Text(
-                                    text = (memberName ?: "?").take(1),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Primary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Search Bar
-            Box(modifier = Modifier.padding(horizontal = 20.dp)) {
-                SearchBar(
-                    query = searchQuery,
-                    onQueryChange = { searchQuery = it },
-                    placeholder = "Cari judul, penulis, ISBN..."
-                )
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(94.dp))
 
             // Loading State
             if (isLoading && banners.isEmpty() && popularBooks.isEmpty()) {
@@ -260,12 +160,48 @@ fun HomeScreen(
 
             // Banner Carousel
             if (banners.isNotEmpty()) {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                val pagerState = rememberPagerState(pageCount = { banners.size })
+
+                LaunchedEffect(banners.size, pagerState.currentPage) {
+                    if (banners.size > 1) {
+                        delay(3500)
+                        pagerState.animateScrollToPage((pagerState.currentPage + 1) % banners.size)
+                    }
+                }
+
+                HorizontalPager(
+                    state = pagerState,
+                    modifier = Modifier.fillMaxWidth(),
+                    beyondViewportPageCount = 1
+                ) { page ->
+                    ApiBannerCard(
+                        banner = banners[page],
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.Center
                 ) {
-                    items(banners) { banner ->
-                        ApiBannerCard(banner = banner)
+                    repeat(banners.size) { index ->
+                        Box(
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp)
+                                .size(
+                                    width = if (pagerState.currentPage == index) 18.dp else 8.dp,
+                                    height = 8.dp
+                                )
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    if (pagerState.currentPage == index) Primary
+                                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                )
+                        )
                     }
                 }
 
@@ -358,6 +294,127 @@ fun HomeScreen(
         }
         } // PullToRefreshBox end
 
+        Surface(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth(),
+            color = headerContainerColor,
+            shadowElevation = headerContainerElevation
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color.White,
+                    shadowElevation = 3.dp
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        placeholder = {
+                            Text(
+                                text = "Cari ebook, koran, majalah, dll",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = Color.Transparent,
+                            unfocusedBorderColor = Color.Transparent,
+                            focusedContainerColor = Color.White,
+                            unfocusedContainerColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+
+                Box {
+                    Surface(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clickable(onClick = onNotificationClick),
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color.White,
+                        shadowElevation = 3.dp
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Notifications,
+                                contentDescription = "Notifications",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if (unreadCount > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .offset(x = 4.dp, y = (-4).dp)
+                                .defaultMinSize(minWidth = 16.dp, minHeight = 16.dp)
+                                .background(Error, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (unreadCount > 99) "99+" else "$unreadCount",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clickable(onClick = onProfileClick),
+                    shape = CircleShape,
+                    color = Primary.copy(alpha = 0.2f),
+                    shadowElevation = 3.dp
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        if (!memberPhoto.isNullOrEmpty()) {
+                            AsyncImage(
+                                model = memberPhoto,
+                                contentDescription = "Profile",
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(CircleShape),
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                            )
+                        } else {
+                            Text(
+                                text = (memberName ?: "?").take(1),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Primary
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Floating Action Button
         FloatingActionButton(
             onClick = onQrScanClick,
@@ -389,6 +446,7 @@ private fun ApiBannerCard(
     modifier: Modifier = Modifier
 ) {
     BannerCard(
+        modifier = modifier,
         title = banner.title,
         tag = banner.tag ?: "INFO",
         tagColor = when (banner.tagColor) {

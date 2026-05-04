@@ -18,7 +18,8 @@ import {
   MessageSquareWarning,
   Tag,
   Bell,
-  Images
+  Images,
+  HandCoins
 } from 'lucide-vue-next'
 
 const route = useRoute()
@@ -56,6 +57,7 @@ const menuItems = [
   { path: '/users', label: 'Manajemen User', icon: UserRound },
   { path: '/members', label: 'Manajemen Member', icon: Users },
   { path: '/transactions', label: 'Transaksi', icon: ArrowLeftRight },
+  { path: '/fines', label: 'Manajemen Denda', icon: HandCoins },
   { path: '/confirmations', label: 'Konfirmasi', icon: ClipboardCheck, badge: true },
   { path: '/reports', label: 'Laporan & Statistik', icon: BarChart3 },
   { path: '/reviews', label: 'Moderasi Ulasan', icon: MessageSquareWarning, reviewBadge: true },

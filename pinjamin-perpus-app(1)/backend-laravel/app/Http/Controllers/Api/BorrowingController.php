@@ -8,6 +8,7 @@ use App\Models\Book;
 use App\Models\Borrowing;
 use App\Models\Member;
 use App\Models\Setting;
+use App\Services\Fines\FineManagementService;
 use App\Services\Notifications\NotificationEventPublisher;
 use App\Traits\ApiResponse;
 use Carbon\Carbon;
@@ -17,7 +18,10 @@ class BorrowingController extends Controller
 {
     use ApiResponse;
 
-    public function __construct(private readonly NotificationEventPublisher $publisher)
+    public function __construct(
+        private readonly NotificationEventPublisher $publisher,
+        private readonly FineManagementService $fineManagement,
+    )
     {
     }
 
@@ -119,8 +123,9 @@ class BorrowingController extends Controller
             return $this->errorResponse('Anggota tidak aktif', 422);
         }
 
-        if ($member->fines > 0) {
-            return $this->errorResponse('Anggota memiliki denda yang belum dibayar: Rp ' . number_format($member->fines, 0, ',', '.'), 422);
+        if ($this->fineManagement->hasOutstandingFines($member)) {
+            $this->fineManagement->syncMemberOutstandingFines($member);
+            return $this->errorResponse('Anggota memiliki denda yang belum dibayar: Rp ' . number_format($member->fresh()->fines, 0, ',', '.'), 422);
         }
 
         // Check member borrow limit
@@ -287,23 +292,17 @@ class BorrowingController extends Controller
 
         $bookCondition = $request->get('book_condition', 'good');
 
-        // Calculate fine with breakdown
-        $fineBreakdown = $borrowing->calculateFineWithCondition($bookCondition);
-        $fine = $fineBreakdown['total_fine'];
-
         // Update borrowing
         $borrowing->update([
             'status' => 'returned',
             'return_date' => now(),
             'book_condition' => $bookCondition,
-            'fine' => $fine,
+            'fine' => 0,
             'processed_by' => $request->user()->id,
         ]);
 
-        // Add fine to member if any
-        if ($fine > 0) {
-            $borrowing->member->increment('fines', $fine);
-        }
+        $fineCase = $this->fineManagement->generateFromReturn($borrowing->fresh(), $bookCondition, $request->user()->id);
+        $fine = $fineCase?->subtotal_amount ?? 0;
 
         // Update book stock (if lost, reduce available stock)
         if ($bookCondition === 'lost') {
@@ -328,7 +327,8 @@ class BorrowingController extends Controller
         return $this->successResponse([
             'borrowing' => $borrowing,
             'fine' => $fine,
-            'fine_breakdown' => $fineBreakdown,
+            'fine_breakdown' => $fineCase?->charges ?? [],
+            'fine_case' => $fineCase,
             'member_total_fines' => $borrowing->member->fresh()->fines,
         ], 'Pengembalian buku berhasil');
     }
@@ -408,23 +408,17 @@ class BorrowingController extends Controller
 
         $bookCondition = $request->get('book_condition', 'good');
 
-        // Calculate fine with breakdown
-        $fineBreakdown = $borrowing->calculateFineWithCondition($bookCondition);
-        $fine = $fineBreakdown['total_fine'];
-
         // Update borrowing
         $borrowing->update([
             'status' => 'returned',
             'return_date' => now(),
             'book_condition' => $bookCondition,
-            'fine' => $fine,
+            'fine' => 0,
             'processed_by' => $request->user()->id,
         ]);
 
-        // Add fine to member if any
-        if ($fine > 0) {
-            $borrowing->member->increment('fines', $fine);
-        }
+        $fineCase = $this->fineManagement->generateFromReturn($borrowing->fresh(), $bookCondition, $request->user()->id);
+        $fine = $fineCase?->subtotal_amount ?? 0;
 
         // Update book stock (if lost, reduce available stock)
         if ($bookCondition === 'lost') {
@@ -449,7 +443,8 @@ class BorrowingController extends Controller
         return $this->successResponse([
             'borrowing' => $borrowing,
             'fine' => $fine,
-            'fine_breakdown' => $fineBreakdown,
+            'fine_breakdown' => $fineCase?->charges ?? [],
+            'fine_case' => $fineCase,
             'member_total_fines' => $borrowing->member->fresh()->fines,
         ], 'Pengembalian buku berhasil dikonfirmasi');
     }

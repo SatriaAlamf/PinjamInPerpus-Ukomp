@@ -20,6 +20,48 @@ class BorrowingRepository(
     private val apiService: ApiService
 ) {
 
+    // ==================== FINE CASES ====================
+
+    suspend fun getFineCases(
+        status: String? = null,
+        perPage: Int? = 10,
+        page: Int? = 1
+    ): Result<Pair<List<FineCaseResponse>, PaginationInfo?>> {
+        return try {
+            val response = apiService.getFineCases(status = status, perPage = perPage, page = page)
+            if (response.isSuccessful) {
+                val body = response.body()
+                if (body != null && body.success) {
+                    Result.success(Pair(body.data ?: emptyList(), body.pagination))
+                } else {
+                    Result.failure(Exception(body?.message ?: "Gagal memuat data denda"))
+                }
+            } else {
+                Result.failure(Exception("Gagal memuat data denda: ${response.code()}"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server"))
+        }
+    }
+
+    suspend fun createFineMidtransPayment(fineCaseId: Int): Result<FinePaymentInitiationResponse> {
+        return try {
+            val response = apiService.createFineMidtransPayment(fineCaseId)
+            if (response.isSuccessful) {
+                val body = response.body()
+                if (body != null && body.success && body.data != null) {
+                    Result.success(body.data)
+                } else {
+                    Result.failure(Exception(body?.message ?: "Gagal membuat transaksi pembayaran"))
+                }
+            } else {
+                Result.failure(Exception("Gagal membuat transaksi pembayaran: ${response.code()}"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server"))
+        }
+    }
+
     // ==================== BORROWING LIST ====================
 
     /**

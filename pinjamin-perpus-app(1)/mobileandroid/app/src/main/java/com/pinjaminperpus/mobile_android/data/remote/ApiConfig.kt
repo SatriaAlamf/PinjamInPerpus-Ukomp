@@ -30,8 +30,10 @@ import java.util.concurrent.TimeUnit
  */
 object ApiConfig {
 
-    // IP lokal komputer Anda - ganti jika IP berubah
-    private const val LOCAL_PC_IP = "192.168.1.13"
+    // Host untuk HP fisik:
+    // - Jika memakai adb reverse, gunakan "127.0.0.1".
+    // - Jika tidak memakai adb reverse, set ke IP LAN PC.
+    private const val LOCAL_PC_HOST = "127.0.0.1"
     private const val LARAVEL_PORT = "8000"
 
     // Menggunakan ADB reverse tunnel: adb reverse tcp:8000 tcp:8000
@@ -39,7 +41,7 @@ object ApiConfig {
     // Emulator: 10.0.2.2 maps to host localhost
     private val BASE_URL: String
         get() {
-            val host = if (isEmulator()) "10.0.2.2" else "127.0.0.1"
+            val host = if (isEmulator()) "10.0.2.2" else LOCAL_PC_HOST
             return "http://$host:$LARAVEL_PORT/api/"
         }
 
@@ -107,7 +109,7 @@ object ApiConfig {
      * Menggunakan ADB reverse tunnel untuk HP fisik
      */
     fun getStorageBaseUrl(): String {
-        val host = if (isEmulator()) "10.0.2.2" else "127.0.0.1"
+        val host = if (isEmulator()) "10.0.2.2" else LOCAL_PC_HOST
         return "http://$host:$LARAVEL_PORT/"
     }
 

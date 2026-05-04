@@ -20,6 +20,9 @@ class DatabaseSeeder extends Seeder
         DB::table('review_likes')->truncate();
         DB::table('review_replies')->truncate();
         DB::table('book_favorites')->truncate();
+        DB::table('fine_transactions')->truncate();
+        DB::table('fine_charges')->truncate();
+        DB::table('fine_cases')->truncate();
         DB::table('fine_payments')->truncate();
         DB::table('extension_requests')->truncate();
         DB::table('book_reviews')->truncate();
@@ -37,6 +40,7 @@ class DatabaseSeeder extends Seeder
             MemberSeeder::class,
             BookSeeder::class,
             BorrowingSeeder::class,
+            FinePaymentTestingSeeder::class,
             ExtensionRequestSeeder::class,
             BookReviewSeeder::class,
             NotificationSeeder::class,

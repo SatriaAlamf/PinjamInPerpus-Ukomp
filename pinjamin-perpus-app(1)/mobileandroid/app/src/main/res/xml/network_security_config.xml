@@ -6,7 +6,7 @@
         <domain includeSubdomains="true">localhost</domain>
         <domain includeSubdomains="true">127.0.0.1</domain>
         <!-- IP lokal PC untuk HP fisik via WiFi -->
-        <domain includeSubdomains="true">192.168.1.17</domain>
+        <domain includeSubdomains="true">192.168.1.28</domain>
         <!-- Range IP lokal umum -->
         <domain includeSubdomains="true">192.168.1.1</domain>
     </domain-config>

@@ -82,6 +82,14 @@ class Borrowing extends Model
     }
 
     /**
+     * Get structured fine cases for this borrowing
+     */
+    public function fineCases()
+    {
+        return $this->hasMany(FineCase::class);
+    }
+
+    /**
      * Get days remaining until due date
      * Negative value means overdue
      */
@@ -137,8 +145,15 @@ class Borrowing extends Model
         }
 
         $finePerDay = (int) Setting::get('fine_per_day', 1000);
+        $graceDays = max(0, (int) Setting::get('fine_grace_days', 0));
         $maxOverdueFine = (int) Setting::get('max_fine_per_book', 50000);
-        $overdueFine = min($this->days_overdue * $finePerDay, $maxOverdueFine);
+        $chargedDays = max(0, $this->days_overdue - $graceDays);
+
+        if ($chargedDays <= 0) {
+            return 0;
+        }
+
+        $overdueFine = min($chargedDays * $finePerDay, $maxOverdueFine);
 
         return $overdueFine;
     }

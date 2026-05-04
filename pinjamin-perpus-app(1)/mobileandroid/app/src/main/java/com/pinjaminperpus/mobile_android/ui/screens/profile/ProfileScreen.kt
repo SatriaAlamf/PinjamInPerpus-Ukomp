@@ -46,7 +46,8 @@ fun ProfileScreen(
     onEditProfileClick: () -> Unit,
     onSettingsClick: () -> Unit,
     onAboutClick: () -> Unit,
-    onHelpClick: () -> Unit
+    onHelpClick: () -> Unit,
+    onFinePaymentClick: () -> Unit
 ) {
     var showLogoutDialog by remember { mutableStateOf(false) }
     val scrollState = rememberScrollState()
@@ -348,7 +349,8 @@ fun ProfileScreen(
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
+                        .padding(horizontal = 20.dp)
+                        .clickable { onFinePaymentClick() },
                     shape = RoundedCornerShape(20.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = Error.copy(alpha = 0.08f)
@@ -396,11 +398,21 @@ fun ProfileScreen(
                             color = Error.copy(alpha = 0.1f)
                         ) {
                             Text(
-                                text = "Silakan lakukan pembayaran denda di perpustakaan kepada petugas.",
+                                text = "Buka halaman pembayaran denda untuk melunasi tagihan secara online.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Error.copy(alpha = 0.8f),
                                 modifier = Modifier.padding(12.dp)
                             )
+                        }
+
+                        Button(
+                            onClick = onFinePaymentClick,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = Primary)
+                        ) {
+                            Icon(Icons.Default.Payments, contentDescription = null, tint = Color.White)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Bayar Denda Sekarang", color = Color.White, fontWeight = FontWeight.Bold)
                         }
 
                         if (statistics != null) {

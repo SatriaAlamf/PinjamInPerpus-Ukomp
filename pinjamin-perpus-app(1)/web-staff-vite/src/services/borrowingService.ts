@@ -21,7 +21,7 @@ export interface BorrowingFormData {
 }
 
 export interface ReturnData {
-  book_condition?: 'good' | 'fair' | 'poor' | 'damaged'
+  book_condition?: 'good' | 'fair' | 'poor' | 'damaged' | 'lost'
 }
 
 const borrowingService = {

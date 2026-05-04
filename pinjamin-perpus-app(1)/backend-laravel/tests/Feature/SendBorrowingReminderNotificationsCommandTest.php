@@ -8,12 +8,12 @@ use App\Models\Book;
 use App\Models\Borrowing;
 use App\Models\Category;
 use App\Models\Member;
-use Illuminate\Foundation\Testing\DatabaseTransactions;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class SendBorrowingReminderNotificationsCommandTest extends TestCase
 {
-    use DatabaseTransactions;
+    use RefreshDatabase;
 
     public function test_command_creates_overdue_notifications(): void
     {

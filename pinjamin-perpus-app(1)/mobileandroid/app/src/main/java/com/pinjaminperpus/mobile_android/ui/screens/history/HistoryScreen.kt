@@ -20,6 +20,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pinjaminperpus.mobile_android.data.remote.ApiConfig
 import com.pinjaminperpus.mobile_android.data.remote.response.BorrowingResponse
+import com.pinjaminperpus.mobile_android.data.remote.response.FineCaseResponse
 import com.pinjaminperpus.mobile_android.ui.components.BookCoverImage
 import com.pinjaminperpus.mobile_android.ui.theme.*
 import com.pinjaminperpus.mobile_android.ui.viewmodel.AuthViewModel
@@ -32,6 +33,7 @@ fun HistoryScreen(
     borrowingViewModel: BorrowingViewModel,
     onNotificationClick: () -> Unit,
     onReturnClick: (String) -> Unit,
+    onOpenFinePayment: (Int?) -> Unit,
     onQrScanClick: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableStateOf(0) }
@@ -52,6 +54,8 @@ fun HistoryScreen(
     val isLoadingActive by borrowingViewModel.isLoadingActive.collectAsState()
     val isLoadingHistory by borrowingViewModel.isLoadingHistory.collectAsState()
     val isProcessing by borrowingViewModel.isProcessing.collectAsState()
+    val fineCases by borrowingViewModel.fineCases.collectAsState()
+    val isLoadingFines by borrowingViewModel.isLoadingFines.collectAsState()
     val error by borrowingViewModel.error.collectAsState()
     val successMessage by borrowingViewModel.successMessage.collectAsState()
     val canUseMemberFeatures by authViewModel.canUseMemberFeatures.collectAsState()
@@ -62,6 +66,14 @@ fun HistoryScreen(
         if (canUseMemberFeatures) {
             borrowingViewModel.loadActiveBorrowings()
             borrowingViewModel.loadHistory(refresh = true)
+            borrowingViewModel.loadStatistics()
+            borrowingViewModel.loadFineCases()
+        }
+    }
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == 1 && canUseMemberFeatures) {
+            borrowingViewModel.loadFineCases()
             borrowingViewModel.loadStatistics()
         }
     }
@@ -181,6 +193,7 @@ fun HistoryScreen(
                     onClick = {
                         selectedTab = 1
                         borrowingViewModel.loadHistory(refresh = true)
+                        borrowingViewModel.loadFineCases()
                     },
                     text = {
                         Text(
@@ -202,59 +215,6 @@ fun HistoryScreen(
                             modifier = Modifier.fillMaxSize()
                         )
                         return@Column
-                    }
-
-                    // Outstanding Fines Banner
-                    if ((statistics?.outstandingFines ?: 0) > 0) {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            color = Error.copy(alpha = 0.1f)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(16.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Warning,
-                                    contentDescription = null,
-                                    tint = Error,
-                                    modifier = Modifier.size(28.dp)
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Denda Tertunggak",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Error,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Text(
-                                        text = "Rp ${String.format("%,d", statistics?.outstandingFines ?: 0)}",
-                                        style = MaterialTheme.typography.titleLarge,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = Error
-                                    )
-                                }
-                                if ((statistics?.totalFinesPaid ?: 0) > 0) {
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        Text(
-                                            text = "Sudah Dibayar",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Success
-                                        )
-                                        Text(
-                                            text = "Rp ${String.format("%,d", statistics?.totalFinesPaid ?: 0)}",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Success
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
 
                     if (isLoadingActive) {
@@ -288,12 +248,14 @@ fun HistoryScreen(
                         return@Column
                     }
 
-                    if (isLoadingHistory && historyBorrowings.isEmpty()) {
+                    if ((isLoadingHistory && historyBorrowings.isEmpty()) || (isLoadingFines && fineCases.isEmpty())) {
                         LoadingState()
                     } else {
                         CompletedBorrowingsList(
                             borrowings = historyBorrowings,
-                            modifier = Modifier
+                            fineCases = fineCases,
+                            modifier = Modifier,
+                            onOpenFinePayment = onOpenFinePayment
                         )
                     }
                 }
@@ -745,7 +707,9 @@ private fun ActiveBorrowingCard(
 @Composable
 private fun CompletedBorrowingsList(
     borrowings: List<BorrowingResponse>,
-    modifier: Modifier = Modifier
+    fineCases: List<FineCaseResponse>,
+    modifier: Modifier = Modifier,
+    onOpenFinePayment: (Int?) -> Unit
 ) {
     if (borrowings.isEmpty()) {
         EmptyState(
@@ -759,15 +723,26 @@ private fun CompletedBorrowingsList(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             items(borrowings, key = { it.id }) { borrowing ->
-                CompletedBorrowingCard(borrowing = borrowing)
+                val fineCase = fineCases.firstOrNull { it.borrowingId == borrowing.id }
+                CompletedBorrowingCard(
+                    borrowing = borrowing,
+                    fineCase = fineCase,
+                    onOpenFinePayment = onOpenFinePayment
+                )
             }
         }
     }
 }
 
 @Composable
-private fun CompletedBorrowingCard(borrowing: BorrowingResponse) {
+private fun CompletedBorrowingCard(
+    borrowing: BorrowingResponse,
+    fineCase: FineCaseResponse?,
+    onOpenFinePayment: (Int?) -> Unit
+) {
     val isOnTime = borrowing.fine == 0
+    val outstandingFine = fineCase?.outstandingAmount ?: 0
+    val hasOutstandingFine = outstandingFine > 0
 
     val storageBaseUrl = ApiConfig.getStorageBaseUrl()
 
@@ -826,14 +801,26 @@ private fun CompletedBorrowingCard(borrowing: BorrowingResponse) {
                 // Status Badge
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = if (isOnTime) Success.copy(alpha = 0.1f) else Error.copy(alpha = 0.1f)
+                    color = when {
+                        isOnTime -> Success.copy(alpha = 0.1f)
+                        hasOutstandingFine -> Error.copy(alpha = 0.1f)
+                        else -> Success.copy(alpha = 0.1f)
+                    }
                 ) {
                     Text(
-                        text = if (isOnTime) "Tepat Waktu" else "Terlambat",
+                        text = when {
+                            isOnTime -> "Tepat Waktu"
+                            hasOutstandingFine -> "Belum Dibayar"
+                            else -> "Denda Lunas"
+                        },
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (isOnTime) Success else Error
+                        color = when {
+                            isOnTime -> Success
+                            hasOutstandingFine -> Error
+                            else -> Success
+                        }
                     )
                 }
             }
@@ -842,7 +829,7 @@ private fun CompletedBorrowingCard(borrowing: BorrowingResponse) {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(8.dp),
-                    color = Error.copy(alpha = 0.1f)
+                    color = if (hasOutstandingFine) Error.copy(alpha = 0.1f) else Success.copy(alpha = 0.1f)
                 ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
@@ -857,14 +844,43 @@ private fun CompletedBorrowingCard(borrowing: BorrowingResponse) {
                                 text = "Total Denda",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = Error
+                                color = if (hasOutstandingFine) Error else Success
                             )
                             Text(
                                 text = "Rp ${String.format("%,d", borrowing.fine)}",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = Error
+                                color = if (hasOutstandingFine) Error else Success
                             )
+                        }
+                        Text(
+                            text = if (hasOutstandingFine) {
+                                "Denda belum dibayar. Ketuk tombol bayar untuk lanjut ke halaman pembayaran."
+                            } else {
+                                "Denda sudah dibayar. Status riwayat sudah hijau."
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (hasOutstandingFine) Error else Success
+                        )
+
+                        if (hasOutstandingFine) {
+                            Button(
+                                onClick = { onOpenFinePayment(borrowing.id) },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = ButtonDefaults.buttonColors(containerColor = Primary)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Payments,
+                                    contentDescription = null,
+                                    tint = Color.White
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "Bayar Denda (Rp ${String.format("%,d", outstandingFine)})",
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                         // Show book condition detail if damaged or lost
                         if (borrowing.bookCondition == "damaged" || borrowing.bookCondition == "lost") {
@@ -928,6 +944,223 @@ private fun CompletedBorrowingCard(borrowing: BorrowingResponse) {
                                 "lost" -> Error
                                 else -> Color(0xFFF9A825)
                             }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FineManagementSection(
+    fineCases: List<FineCaseResponse>,
+    outstandingFines: Int,
+    totalFinesPaid: Int,
+    selectedFineIds: Set<Int>,
+    isCreatingFinePayment: Boolean,
+    onToggleFine: (Int) -> Unit,
+    onSelectAll: () -> Unit,
+    onClearSelection: () -> Unit,
+    onPaySingle: (Int) -> Unit,
+    onPaySelected: () -> Unit
+) {
+    val payableFines = fineCases.filter { it.outstandingAmount > 0 }
+    val selectedTotal = payableFines
+        .filter { selectedFineIds.contains(it.id) }
+        .sumOf { it.outstandingAmount }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "Pembayaran Denda",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "Kelola pembayaran dari riwayat selesai",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (outstandingFines > 0) Error.copy(alpha = 0.12f) else Success.copy(alpha = 0.12f)
+                    ) {
+                        Text(
+                            text = if (outstandingFines > 0) "Belum Lunas" else "Lunas",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (outstandingFines > 0) Error else Success,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = Error.copy(alpha = 0.08f)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = "Tunggakan",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Rp ${String.format("%,d", outstandingFines)}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Error
+                            )
+                        }
+                    }
+
+                    Surface(
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = Success.copy(alpha = 0.08f)
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Text(
+                                text = "Sudah Dibayar",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Text(
+                                text = "Rp ${String.format("%,d", totalFinesPaid)}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Success
+                            )
+                        }
+                    }
+                }
+
+                if (payableFines.isEmpty()) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = Success.copy(alpha = 0.08f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = Success,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Tidak ada denda aktif untuk dibayar.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Success,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = onSelectAll) { Text("Pilih Semua") }
+                        TextButton(onClick = onClearSelection) { Text("Reset") }
+                    }
+
+                    payableFines.forEach { fine ->
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Checkbox(
+                                    checked = selectedFineIds.contains(fine.id),
+                                    onCheckedChange = { onToggleFine(fine.id) }
+                                )
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = fine.code,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "Tagihan: Rp ${String.format("%,d", fine.outstandingAmount)}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = { onPaySingle(fine.id) },
+                                    enabled = !isCreatingFinePayment
+                                ) {
+                                    Text("Bayar")
+                                }
+                            }
+                        }
+                    }
+
+                    Button(
+                        onClick = onPaySelected,
+                        enabled = selectedFineIds.isNotEmpty() && !isCreatingFinePayment,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Primary)
+                    ) {
+                        if (isCreatingFinePayment) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        Text(
+                            text = if (isCreatingFinePayment) {
+                                "Menyiapkan pembayaran..."
+                            } else {
+                                "Bayar Terpilih (${selectedFineIds.size}) • Rp ${String.format("%,d", selectedTotal)}"
+                            },
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
