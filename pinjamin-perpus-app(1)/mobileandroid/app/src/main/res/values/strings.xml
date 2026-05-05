@@ -1,4 +1,8 @@
 <resources>
     <string name="app_name">PinjamIn Perpus</string>
     <string name="google_web_client_id">923980160342-ma9hm8el5bl6c1reb3rkkio5v1aopmv9.apps.googleusercontent.com</string>
+    
+    <!-- Splash Screen -->
+    <string name="app_logo">App Logo</string>
+    <string name="splash_tagline">Perpustakaan Digital Terpercaya</string>
 </resources>
