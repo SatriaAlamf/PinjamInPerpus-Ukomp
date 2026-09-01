@@ -222,9 +222,19 @@ class MemberAuthController extends Controller
         $request->validate([
             'phone' => 'required|string|max:20',
             'address' => 'required|string',
-            'type' => 'required|in:Siswa,Mahasiswa,Dosen,Umum',
+            'type' => 'required|in:Siswa,Mahasiswa,Dosen,Umung',
             'identity_card' => 'nullable|string',
         ]);
+
+        // Validasi format
+        if (!preg_match('/^08\d{9,11}$/', $request->phone) &&
+            !preg_match('/^\+62\d{9,11}$/', $request->phone)) {
+            return $this->errorResponse('Format nomor HP tidak valid. Harus diawali 08 atau +62 dan terdiri dari 10-13 digit angka.', 422);
+        }
+
+        if (strlen(trim($request->address)) < 10) {
+            return $this->errorResponse('Alamat minimal 10 karakter agar domisili jelas.', 422);
+        }
 
         $contactEmail = $member->email;
 
