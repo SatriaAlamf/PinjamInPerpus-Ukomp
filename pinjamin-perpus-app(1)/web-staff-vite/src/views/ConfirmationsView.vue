@@ -60,6 +60,7 @@ const selectedType = ref<TabType>('registrations')
 
 // Form data
 const rejectionReason = ref('')
+const rejectionPhoto = ref('')
 const bookCondition = ref<'good' | 'fair' | 'poor' | 'damaged' | 'lost'>('good')
 
 // Fetch all confirmations
