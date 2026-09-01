@@ -1,5 +1,6 @@
 package com.pinjaminperpus.mobile_android.ui.screens.profile
 
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -82,6 +83,7 @@ fun ProfileScreen(
     var requestPhone by remember { mutableStateOf("") }
     var requestAddress by remember { mutableStateOf("") }
     var requestType by remember { mutableStateOf("Umum") }
+    var requestIdentityCard by remember { mutableStateOf("") }
 
     // Fetch profile on first load
     LaunchedEffect(Unit) {
@@ -603,6 +605,7 @@ fun ProfileScreen(
                                 requestPhone = memberPhone ?: ""
                                 requestAddress = memberAddress ?: ""
                                 requestType = memberType ?: "Umum"
+                                requestIdentityCard = ""
                                 showRequestMemberDialog = true
                             },
                             enabled = !isPendingMembership,
@@ -740,65 +743,213 @@ fun ProfileScreen(
     }
 
     if (showRequestMemberDialog) {
+        var selectedTypeState by remember { mutableStateOf(requestType.ifBlank { "Umum" }) }
+        var typeExpandedState by remember { mutableStateOf(false) }
+        val memberTypesList = listOf("Siswa", "Mahasiswa", "Dosen", "Umum")
+        val isDialogFormValid = requestPhone.isNotBlank() && requestAddress.isNotBlank() &&
+            (requestIdentityCard.isNotBlank() || selectedTypeState == "Umum") &&
+            (requestPhone.startsWith("08") || requestPhone.startsWith("+62")) &&
+            requestAddress.length >= 10
+
         AlertDialog(
             onDismissRequest = { showRequestMemberDialog = false },
-            title = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(
-                        text = "Ajukan Menjadi Member",
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Lengkapi data berikut untuk mengaktifkan fitur peminjaman, ulasan, dan favorit.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                dismissOnBackPress = true,
+                dismissOnClickOutside = true
+            ),
+            icon = {
+                Surface(
+                    modifier = Modifier.size(48.dp),
+                    shape = CircleShape,
+                    color = Primary.copy(alpha = 0.1f)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Default.CardMembership,
+                            contentDescription = null,
+                            tint = Primary,
+                            modifier = Modifier.size(26.dp)
+                        )
+                    }
                 }
             },
+            title = {
+                Text(
+                    text = "Ajukan Menjadi Member",
+                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = requestPhone,
-                        onValueChange = { requestPhone = it },
-                        label = { Text("Nomor HP") },
-                        leadingIcon = {
-                            Icon(Icons.Default.Phone, contentDescription = null)
-                        },
-                        placeholder = { Text("Contoh: 081234567890") },
-                        singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = requestAddress,
-                        onValueChange = { requestAddress = it },
-                        label = { Text("Alamat") },
-                        leadingIcon = {
-                            Icon(Icons.Default.Home, contentDescription = null)
-                        },
-                        placeholder = { Text("Alamat domisili saat ini") },
-                        minLines = 2,
-                        maxLines = 3
+                val dialogScrollState = rememberScrollState()
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 400.dp)
+                        .verticalScroll(dialogScrollState)
+                ) {
+                    Text(
+                        text = "Lengkapi data berikut agar dapat mengakses fitur peminjaman buku, ulasan, dan favorit.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
                     )
 
-                    Text(
-                        text = "Tipe Member:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Siswa", "Mahasiswa", "Dosen", "Umum").forEach { typeOption ->
-                            FilterChip(
-                                selected = requestType == typeOption,
-                                onClick = { requestType = typeOption },
-                                label = { Text(typeOption) }
+                    // Phone input
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Nomor Telepon / WhatsApp *",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        OutlinedTextField(
+                            value = requestPhone,
+                            onValueChange = { requestPhone = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("Contoh: 081234567890") },
+                            leadingIcon = {
+                                Icon(Icons.Default.Phone, contentDescription = null, tint = Primary)
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Primary,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                            )
+                        )
+                    }
+
+                    // Address input
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Alamat Domisili *",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        OutlinedTextField(
+                            value = requestAddress,
+                            onValueChange = { requestAddress = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text("Alamat lengkap domisili saat ini") },
+                            leadingIcon = {
+                                Icon(Icons.Default.Home, contentDescription = null, tint = Primary)
+                            },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Primary,
+                                unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                            )
+                        )
+                    }
+
+                    // Dropdown Type Member
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Kategori Member *",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+
+                        ExposedDropdownMenuBox(
+                            expanded = typeExpandedState,
+                            onExpandedChange = { typeExpandedState = !typeExpandedState }
+                        ) {
+                            OutlinedTextField(
+                                value = selectedTypeState,
+                                onValueChange = {},
+                                readOnly = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .menuAnchor(),
+                                leadingIcon = {
+                                    Icon(Icons.Default.School, contentDescription = null, tint = Primary)
+                                },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = typeExpandedState)
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = Primary,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                                )
+                            )
+
+                            ExposedDropdownMenu(
+                                expanded = typeExpandedState,
+                                onDismissRequest = { typeExpandedState = false }
+                            ) {
+                                memberTypesList.forEach { typeOption ->
+                                    DropdownMenuItem(
+                                        text = { Text(typeOption, fontWeight = if (selectedTypeState == typeOption) FontWeight.Bold else FontWeight.Normal) },
+                                        onClick = {
+                                            selectedTypeState = typeOption
+                                            requestType = typeOption
+                                            typeExpandedState = false
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Identity Card input for non-Umum
+                    if (selectedTypeState != "Umum") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Nomor Kartu Identitas / NIS / NIM / NIDN *",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            OutlinedTextField(
+                                value = requestIdentityCard,
+                                onValueChange = { requestIdentityCard = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = { Text("Masukkan nomor identitas/KTP/NIM") },
+                                leadingIcon = {
+                                    Icon(Icons.Default.Badge, contentDescription = null, tint = Primary)
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(12.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = Primary,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                                )
                             )
                         }
                     }
 
-                    Text(
-                        text = "Email kontak akan menggunakan email akun Anda saat ini.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "Email kontak menggunakan email akun aktif.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -807,18 +958,25 @@ fun ProfileScreen(
                         authViewModel.requestMembership(
                             phone = requestPhone.trim(),
                             address = requestAddress.trim(),
-                            type = requestType
+                            type = selectedTypeState,
+                            identityCard = requestIdentityCard.ifBlank { null }
                         )
                         showRequestMemberDialog = false
                     },
-                    enabled = requestPhone.isNotBlank() && requestAddress.isNotBlank() && requestType.isNotBlank()
+                    enabled = isDialogFormValid,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Primary),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Kirim")
+                    Text("Kirim Pengajuan Member", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showRequestMemberDialog = false }) {
-                    Text("Batal")
+                TextButton(
+                    onClick = { showRequestMemberDialog = false },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Batal", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         )
