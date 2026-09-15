@@ -20,9 +20,12 @@ class User extends Authenticatable
         'name',
         'email',
         'password',
+        'google_id',
         'phone',
         'photo',
         'role',
+        'status',
+        'email_verified_at',
     ];
 
     /**
@@ -49,7 +52,31 @@ class User extends Authenticatable
     }
 
     /**
-     * Get borrowings processed by this user
+     * Member domain profile (1:1)
+     */
+    public function member()
+    {
+        return $this->hasOne(Member::class, 'user_id');
+    }
+
+    /**
+     * Guest domain profile (1:1)
+     */
+    public function guest()
+    {
+        return $this->hasOne(Guest::class, 'user_id');
+    }
+
+    /**
+     * Admin/Staff domain profile (1:1)
+     */
+    public function adminProfile()
+    {
+        return $this->hasOne(Admin::class, 'user_id');
+    }
+
+    /**
+     * Get borrowings processed by this staff user
      */
     public function processedBorrowings()
     {
@@ -57,7 +84,7 @@ class User extends Authenticatable
     }
 
     /**
-     * Get extension requests processed by this user
+     * Get extension requests processed by this staff user
      */
     public function processedExtensionRequests()
     {
@@ -65,10 +92,26 @@ class User extends Authenticatable
     }
 
     /**
-     * Check if user is admin
+     * Check if user has administrative or staff role
      */
     public function isAdmin(): bool
     {
-        return $this->role === 'admin';
+        return in_array($this->role, ['admin', 'petugas', 'staff'], true);
+    }
+
+    /**
+     * Check if user is a library member
+     */
+    public function isMember(): bool
+    {
+        return $this->role === 'member';
+    }
+
+    /**
+     * Check if user is a guest
+     */
+    public function isGuest(): bool
+    {
+        return $this->role === 'guest';
     }
 }

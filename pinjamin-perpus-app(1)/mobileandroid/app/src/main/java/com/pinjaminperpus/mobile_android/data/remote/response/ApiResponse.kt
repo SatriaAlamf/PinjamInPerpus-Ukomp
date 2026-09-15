@@ -40,6 +40,12 @@ data class MemberResponse(
     @SerializedName("id")
     val id: Int,
 
+    @SerializedName("user_id")
+    val userId: Int? = null,
+
+    @SerializedName("role")
+    val role: String? = null,
+
     @SerializedName("member_id")
     val memberId: String? = null,
 
@@ -90,6 +96,12 @@ data class MemberResponse(
 data class ProfileResponse(
     @SerializedName("id")
     val id: Int,
+
+    @SerializedName("user_id")
+    val userId: Int? = null,
+
+    @SerializedName("role")
+    val role: String? = null,
 
     @SerializedName("member_id")
     val memberId: String? = null,

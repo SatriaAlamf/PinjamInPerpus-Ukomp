@@ -130,11 +130,23 @@ export interface Staff {
   phone?: string
   photo?: string
   role?: string
+  status?: string
+}
+
+export interface UserIdentity {
+  id: number
+  name: string
+  email: string
+  phone?: string
+  photo?: string
+  role: 'admin' | 'petugas' | 'member' | 'guest' | string
+  status: 'active' | 'suspended' | 'blocked' | string
 }
 
 export interface AuthState {
   isAuthenticated: boolean
   staff: Staff | null
+  user?: UserIdentity | null
 }
 
 // Settings Types

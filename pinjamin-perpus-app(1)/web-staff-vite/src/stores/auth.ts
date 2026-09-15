@@ -1,23 +1,25 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { Staff, AuthState, SystemSettings } from '@/types'
+import type { Staff, UserIdentity, AuthState, SystemSettings } from '@/types'
 import { authService } from '@/services'
 
 export const useAuthStore = defineStore('auth', () => {
   const isAuthenticated = ref(false)
   const staff = ref<Staff | null>(null)
+  const user = ref<UserIdentity | null>(null)
   const loading = ref(false)
   const error = ref<string | null>(null)
 
   const login = async (email: string, password: string): Promise<boolean> => {
     loading.value = true
     error.value = null
-    
+
     try {
       const response = await authService.login({ email, password })
-      
+
       if (response.success && response.data) {
         staff.value = response.data.user
+        user.value = response.data.user as unknown as UserIdentity
         isAuthenticated.value = true
         return true
       } else {
@@ -46,6 +48,7 @@ export const useAuthStore = defineStore('auth', () => {
       console.error('Logout error:', err)
     } finally {
       staff.value = null
+      user.value = null
       isAuthenticated.value = false
       loading.value = false
     }
@@ -56,6 +59,7 @@ export const useAuthStore = defineStore('auth', () => {
       const response = await authService.getProfile()
       if (response.success && response.data) {
         staff.value = response.data
+        user.value = response.data as unknown as UserIdentity
       }
     } catch (err) {
       console.error('Failed to fetch profile:', err)
@@ -105,10 +109,11 @@ export const useAuthStore = defineStore('auth', () => {
     // Check if token exists in localStorage
     const token = authService.getToken()
     const storedUser = authService.getStoredUser()
-    
+
     if (token && storedUser) {
       isAuthenticated.value = true
       staff.value = storedUser
+      user.value = storedUser as unknown as UserIdentity
       // Optionally refresh profile from API
       fetchProfile().catch(() => {
         // Token might be expired, clear auth
@@ -121,13 +126,14 @@ export const useAuthStore = defineStore('auth', () => {
     error.value = null
   }
 
-  return { 
-    isAuthenticated, 
-    staff, 
-    loading, 
-    error, 
-    login, 
-    logout, 
+  return {
+    isAuthenticated,
+    staff,
+    user,
+    loading,
+    error,
+    login,
+    logout,
     fetchProfile,
     updateProfile,
     changePassword,

@@ -21,6 +21,7 @@ return new class extends Migration
         });
 
         Schema::table('members', function (Blueprint $table) {
+            $table->string('password')->nullable()->change();
             $table->string('phone')->nullable()->change();
             $table->text('address')->nullable()->change();
             $table->enum('type', ['Siswa', 'Mahasiswa', 'Dosen', 'Umum'])->nullable()->change();

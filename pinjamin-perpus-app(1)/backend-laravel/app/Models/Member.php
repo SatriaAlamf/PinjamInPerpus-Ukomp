@@ -3,17 +3,17 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Foundation\Auth\User as Authenticatable;
-use Laravel\Sanctum\HasApiTokens;
+use Illuminate\Database\Eloquent\Model;
 
-class Member extends Authenticatable
+class Member extends Model
 {
-    use HasFactory, HasApiTokens;
+    use HasFactory;
 
     /**
      * The attributes that are mass assignable.
      */
     protected $fillable = [
+        'user_id',
         'member_id',
         'account_type',
         'name',
@@ -59,11 +59,22 @@ class Member extends Authenticatable
     }
 
     /**
+     * Get the central user entity that owns this member profile
+     */
+    public function user()
+    {
+        return $this->belongsTo(User::class, 'user_id');
+    }
+
+    /**
      * Check whether account can use member-only features
      */
     public function canUseMemberFeatures(): bool
     {
-        return $this->account_type === 'member'
+        // Check central user role if user relation exists, or fallback to account_type
+        $roleCheck = $this->user ? $this->user->role === 'member' : ($this->account_type === 'member');
+
+        return $roleCheck
             && $this->status === 'active'
             && !empty($this->member_id)
             && !empty($this->type);
@@ -74,7 +85,7 @@ class Member extends Authenticatable
      */
     public function isMembershipPending(): bool
     {
-        return $this->account_type === 'member'
+        return ($this->account_type === 'member' || ($this->user && $this->user->role === 'guest'))
             && $this->status === 'pending';
     }
 
@@ -177,7 +188,7 @@ class Member extends Authenticatable
     /**
      * Scope for active members
      */
-    public function scopeActive($query)
+    public function scopeActive(\Illuminate\Database\Eloquent\Builder $query)
     {
         return $query->where('status', 'active');
     }
@@ -185,7 +196,7 @@ class Member extends Authenticatable
     /**
      * Scope for active member accounts only (approved memberships)
      */
-    public function scopeApprovedMembers($query)
+    public function scopeApprovedMembers(\Illuminate\Database\Eloquent\Builder $query)
     {
         return $query->where('account_type', 'member')
             ->where('status', 'active')
@@ -195,7 +206,7 @@ class Member extends Authenticatable
     /**
      * Scope for guest accounts
      */
-    public function scopeGuests($query)
+    public function scopeGuests(\Illuminate\Database\Eloquent\Builder $query)
     {
         return $query->where('account_type', 'guest');
     }
@@ -203,7 +214,7 @@ class Member extends Authenticatable
     /**
      * Scope for blocked members
      */
-    public function scopeBlocked($query)
+    public function scopeBlocked(\Illuminate\Database\Eloquent\Builder $query)
     {
         return $query->where('status', 'blocked');
     }
@@ -211,7 +222,7 @@ class Member extends Authenticatable
     /**
      * Scope for pending members
      */
-    public function scopePending($query)
+    public function scopePending(\Illuminate\Database\Eloquent\Builder $query)
     {
         return $query->where('status', 'pending');
     }
@@ -224,7 +235,7 @@ class Member extends Authenticatable
         $lastMember = self::whereNotNull('member_id')
             ->orderByRaw("CAST(SUBSTRING(member_id, 2) AS UNSIGNED) DESC")
             ->first();
-        
+
         if (!$lastMember || !$lastMember->member_id) {
             return 'M001';
         }
@@ -232,7 +243,7 @@ class Member extends Authenticatable
         // Extract number from last member_id
         $lastNumber = (int) substr($lastMember->member_id, 1);
         $newNumber = $lastNumber + 1;
-        
+
         return 'M' . str_pad($newNumber, 3, '0', STR_PAD_LEFT);
     }
 

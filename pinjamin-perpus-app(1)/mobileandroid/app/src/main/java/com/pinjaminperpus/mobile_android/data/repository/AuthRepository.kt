@@ -31,6 +31,8 @@ class AuthRepository(
     // ==================== MEMBER DATA FLOWS ====================
 
     fun getMemberId(): Flow<Int?> = authPreferences.getMemberId()
+    fun getUserId(): Flow<Int?> = authPreferences.getUserId()
+    fun getUserRole(): Flow<String?> = authPreferences.getUserRole()
     fun getMemberName(): Flow<String?> = authPreferences.getMemberName()
     fun getMemberEmail(): Flow<String?> = authPreferences.getMemberEmail()
     fun getMemberCode(): Flow<String?> = authPreferences.getMemberCode()
@@ -79,7 +81,9 @@ class AuthRepository(
                         accountType = member.accountType,
                         canUseMemberFeatures = member.canUseMemberFeatures,
                         photo = member.photo,
-                        fines = member.fines
+                        fines = member.fines,
+                        userId = member.userId,
+                        role = member.role
                     )
 
                     Result.success(loginData)
@@ -162,7 +166,9 @@ class AuthRepository(
                         accountType = member.accountType,
                         canUseMemberFeatures = member.canUseMemberFeatures,
                         photo = member.photo,
-                        fines = member.fines
+                        fines = member.fines,
+                        userId = member.userId,
+                        role = member.role
                     )
 
                     Result.success(loginData)

@@ -28,6 +28,9 @@ class AuthPreferences(private val context: Context) {
     companion object {
         // Keys matching web-staff localStorage keys
         private val AUTH_TOKEN = stringPreferencesKey("auth_token")
+        private val USER_ID = intPreferencesKey("user_id")
+        private val USER_ROLE = stringPreferencesKey("user_role")
+        private val USER_STATUS = stringPreferencesKey("user_status")
         private val MEMBER_ID = intPreferencesKey("member_id")
         private val MEMBER_CODE = stringPreferencesKey("member_code") // member_id string like "M001"
         private val MEMBER_NAME = stringPreferencesKey("member_name")
@@ -83,10 +86,14 @@ class AuthPreferences(private val context: Context) {
         accountType: String?,
         canUseMemberFeatures: Boolean,
         photo: String?,
-        fines: Int
+        fines: Int,
+        userId: Int? = null,
+        role: String? = null
     ) {
         context.authDataStore.edit { preferences ->
             preferences[MEMBER_ID] = id
+            userId?.let { preferences[USER_ID] = it }
+            role?.let { preferences[USER_ROLE] = it }
             memberCode?.let { preferences[MEMBER_CODE] = it }
             preferences[MEMBER_NAME] = name
             preferences[MEMBER_EMAIL] = email
@@ -94,10 +101,29 @@ class AuthPreferences(private val context: Context) {
             address?.let { preferences[MEMBER_ADDRESS] = it }
             type?.let { preferences[MEMBER_TYPE] = it }
             status?.let { preferences[MEMBER_STATUS] = it }
+            status?.let { preferences[USER_STATUS] = it }
             accountType?.let { preferences[ACCOUNT_TYPE] = it }
             preferences[CAN_USE_MEMBER_FEATURES] = canUseMemberFeatures
             photo?.let { preferences[MEMBER_PHOTO] = it }
             preferences[MEMBER_FINES] = fines
+        }
+    }
+
+    /**
+     * Get stored central user ID
+     */
+    fun getUserId(): Flow<Int?> {
+        return context.authDataStore.data.map { preferences ->
+            preferences[USER_ID]
+        }
+    }
+
+    /**
+     * Get stored user role
+     */
+    fun getUserRole(): Flow<String?> {
+        return context.authDataStore.data.map { preferences ->
+            preferences[USER_ROLE]
         }
     }
 

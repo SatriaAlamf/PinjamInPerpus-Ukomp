@@ -20,15 +20,20 @@ export interface RegisterData {
 }
 
 const authService = {
-  // Login user (staff/admin)
+  // Login user (staff/admin or central user)
   async login(credentials: LoginCredentials): Promise<ApiResponse<LoginResponse>> {
-    const response = await api.post<ApiResponse<LoginResponse>>('/staff/login', credentials)
-    
-    if (response.data.success && response.data.data.token) {
+    let response
+    try {
+      response = await api.post<ApiResponse<LoginResponse>>('/auth/login', credentials)
+    } catch (e) {
+      response = await api.post<ApiResponse<LoginResponse>>('/staff/login', credentials)
+    }
+
+    if (response.data.success && response.data.data?.token) {
       localStorage.setItem('auth_token', response.data.data.token)
       localStorage.setItem('user', JSON.stringify(response.data.data.user))
     }
-    
+
     return response.data
   },
   

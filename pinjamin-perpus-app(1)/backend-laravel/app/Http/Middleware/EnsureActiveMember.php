@@ -5,6 +5,8 @@ namespace App\Http\Middleware;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
+use App\Models\User;
+use App\Models\Member;
 
 class EnsureActiveMember
 {
@@ -13,7 +15,21 @@ class EnsureActiveMember
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $member = $request->user();
+        $authUser = $request->user();
+
+        if (!$authUser) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Unauthenticated.',
+            ], 401);
+        }
+
+        // Handle if user is User model or Member model
+        if ($authUser instanceof User) {
+            $member = $authUser->member ?: Member::where('user_id', $authUser->id)->first();
+        } else {
+            $member = $authUser;
+        }
 
         if ($member && $member->is_blocked_by_fine) {
             $allowWhenBlocked = $request->is('api/mobile/fines*')

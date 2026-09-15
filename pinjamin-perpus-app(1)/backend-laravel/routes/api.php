@@ -67,6 +67,22 @@ Route::post('/books/find-by-qr', [BookController::class, 'findByQr']);
 Route::post('/payments/midtrans/webhook', [PaymentWebhookController::class, 'midtrans']);
 
 // ============================================================================
+// CENTRAL / UNIFIED AUTHENTICATION
+// ============================================================================
+
+Route::prefix('auth')->group(function () {
+    Route::post('/login', [AuthController::class, 'login']);
+    Route::post('/register', [MemberAuthController::class, 'register']);
+    Route::post('/google', [MemberAuthController::class, 'googleAuth']);
+
+    Route::middleware('auth:sanctum')->group(function () {
+        Route::post('/logout', [AuthController::class, 'logout']);
+        Route::get('/me', [AuthController::class, 'profile']);
+        Route::get('/profile', [AuthController::class, 'profile']);
+    });
+});
+
+// ============================================================================
 // STAFF/ADMIN AUTHENTICATION
 // ============================================================================
 

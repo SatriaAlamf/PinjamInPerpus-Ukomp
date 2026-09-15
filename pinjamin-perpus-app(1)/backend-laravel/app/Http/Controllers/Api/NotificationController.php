@@ -22,7 +22,8 @@ class NotificationController extends Controller
      */
     public function index(Request $request)
     {
-        $member = $request->user();
+        $user = $request->user();
+        $member = $user->member ?? $user;
         
         $query = Notification::where('member_id', $member->id);
 
@@ -51,7 +52,8 @@ class NotificationController extends Controller
      */
     public function unreadCount(Request $request)
     {
-        $member = $request->user();
+        $user = $request->user();
+        $member = $user->member ?? $user;
         
         $count = Notification::where('member_id', $member->id)
             ->where('is_read', false)
@@ -82,7 +84,8 @@ class NotificationController extends Controller
      */
     public function markAllAsRead(Request $request)
     {
-        $member = $request->user();
+        $user = $request->user();
+        $member = $user->member ?? $user;
 
         Notification::where('member_id', $member->id)
             ->where('is_read', false)
@@ -111,7 +114,8 @@ class NotificationController extends Controller
      */
     public function clearRead(Request $request)
     {
-        $member = $request->user();
+        $user = $request->user();
+        $member = $user->member ?? $user;
 
         Notification::where('member_id', $member->id)
             ->where('is_read', true)
@@ -270,7 +274,8 @@ class NotificationController extends Controller
             'app_version' => 'nullable|string|max:50',
         ]);
 
-        $member = $request->user();
+        $user = $request->user();
+        $member = $user->member ?? $user;
 
         // Remove this token from any other member (handles device switching accounts)
         \App\Models\Member::where('fcm_token', $request->fcm_token)
@@ -302,7 +307,8 @@ class NotificationController extends Controller
      */
     public function removeFcmToken(Request $request)
     {
-        $member = $request->user();
+        $user = $request->user();
+        $member = $user->member ?? $user;
 
         if (!empty($member->fcm_token)) {
             $this->deviceTokenRepository->deactivateToken($member->fcm_token);
