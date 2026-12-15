@@ -26,6 +26,7 @@ class ExtensionRequest extends Model
         'processed_by',
         'processed_date',
         'rejection_reason',
+        'source',
     ];
 
     /**

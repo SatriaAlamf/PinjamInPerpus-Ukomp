@@ -1,0 +1,14 @@
+.claude/
+
+# Local environment and generated workstation files
+/pinjamin-perpus-app(1)/**/.env
+/pinjamin-perpus-app(1)/.kilo/
+/pinjamin-perpus-app(1)/*.pid
+/pinjamin-perpus-app(1)/.logs_ui.xml
+/pinjamin-perpus-app(1)/artifacts/
+/pinjamin-perpus-app(1)/*.png
+/pinjamin-perpus-app(1)/mobileandroid/kat*.png
+/pinjamin-perpus-app(1)/mobileandroid/hb1.png
+/pinjamin-perpus-app(1)/mobileandroid/shot_*.png
+/pinjamin-perpus-app(1)/mobileandroid/hs_err_pid*.log
+/pinjamin-perpus-app(1)/mobileandroid/patch_mod_android.py

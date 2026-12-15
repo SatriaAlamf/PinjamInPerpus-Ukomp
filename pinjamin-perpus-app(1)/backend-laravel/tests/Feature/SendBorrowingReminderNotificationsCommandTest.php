@@ -19,7 +19,7 @@ class SendBorrowingReminderNotificationsCommandTest extends TestCase
     {
         $member = $this->createMember('member-reminder@example.com');
         $category = Category::create([
-            'name' => 'Test Category ' . random_int(100, 999),
+            'name' => 'Test Category '.random_int(100, 999),
             'description' => 'Category for reminder command test',
         ]);
 
@@ -28,7 +28,7 @@ class SendBorrowingReminderNotificationsCommandTest extends TestCase
             'author' => 'Author B',
             'publisher' => 'Publisher B',
             'publish_year' => 2022,
-            'isbn' => 'ISBN-OD-' . random_int(10000, 99999),
+            'isbn' => 'ISBN-OD-'.random_int(10000, 99999),
             'category_id' => $category->id,
             'stock' => 2,
         ]);
@@ -62,7 +62,7 @@ class SendBorrowingReminderNotificationsCommandTest extends TestCase
     private function createMember(string $email): Member
     {
         return Member::create([
-            'member_id' => 'MR' . random_int(100, 999),
+            'member_id' => 'MR'.random_int(100, 999),
             'account_type' => 'member',
             'name' => 'Reminder Test Member',
             'email' => $email,

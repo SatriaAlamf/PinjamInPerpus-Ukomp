@@ -15,6 +15,5 @@ class NotificationTriggered
         public array $payload = [],
         public ?array $channels = null,
         public ?string $idempotencyKey = null
-    ) {
-    }
+    ) {}
 }

@@ -22,7 +22,7 @@ export interface MemberReport {
   active_members: number
   blocked_members: number
   by_type: Array<{ type: string; count: number }>
-  members_with_fines: Array<{ name: string; nim_nip: string; fine_amount: number }>
+  members_with_fines: Array<{ id: number; member_id: string | null; name: string; fines: number }>
 }
 
 export interface BookReport {

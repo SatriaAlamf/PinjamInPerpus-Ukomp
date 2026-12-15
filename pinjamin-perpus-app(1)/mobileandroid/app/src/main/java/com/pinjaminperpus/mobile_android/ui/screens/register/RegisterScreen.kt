@@ -12,6 +12,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -19,18 +21,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.ApiException
 import com.pinjaminperpus.mobile_android.R
+import com.pinjaminperpus.mobile_android.ui.components.TurnstileWebView
 import com.pinjaminperpus.mobile_android.ui.theme.*
 import com.pinjaminperpus.mobile_android.ui.viewmodel.AuthViewModel
 
@@ -38,27 +43,20 @@ import com.pinjaminperpus.mobile_android.ui.viewmodel.AuthViewModel
 @Composable
 fun RegisterScreen(
     authViewModel: AuthViewModel,
-    onRegisterSuccess: () -> Unit,
+    onRegisterSuccess: (String) -> Unit,
     onLoginClick: () -> Unit,
     onBackClick: () -> Unit
 ) {
-    // Form state - matching backend validation fields
     var name by remember { mutableStateOf("") }
     var email by remember { mutableStateOf("") }
-    var phone by remember { mutableStateOf("") }
-    var address by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
     var showConfirmPassword by remember { mutableStateOf(false) }
-    var selectedType by remember { mutableStateOf("Umum") }
-    var typeExpanded by remember { mutableStateOf(false) }
+
     val focusManager = LocalFocusManager.current
     val context = LocalContext.current
     val webClientId = remember { context.getString(R.string.google_web_client_id).trim() }
-
-    // Member types from backend: 'Siswa', 'Mahasiswa', 'Dosen', 'Umum'
-    val memberTypes = listOf("Siswa", "Mahasiswa", "Dosen", "Umum")
 
     val googleSignInClient = remember {
         val gsoBuilder = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
@@ -93,30 +91,33 @@ fun RegisterScreen(
         }
     }
 
-    // Observe ViewModel state
     val loading by authViewModel.loading.collectAsState()
     val error by authViewModel.error.collectAsState()
     val registerSuccess by authViewModel.registerSuccess.collectAsState()
-    val successMessage by authViewModel.successMessage.collectAsState()
+    val verificationRequiredEmail by authViewModel.verificationRequiredEmail.collectAsState()
     val isAuthenticated by authViewModel.isAuthenticated.collectAsState()
 
-    // Show success dialog
-    var showSuccessDialog by remember { mutableStateOf(false) }
+    // Cloudflare Turnstile: widget hanya muncul bila server memintanya.
+    val captchaVisible by authViewModel.captchaVisible.collectAsState()
+    val captchaAction by authViewModel.captchaAction.collectAsState()
+    val captchaError by authViewModel.captchaError.collectAsState()
 
+    // On registration success, navigate to email verification OTP screen
     LaunchedEffect(registerSuccess) {
         if (registerSuccess) {
-            showSuccessDialog = true
+            val targetEmail = verificationRequiredEmail ?: email.trim()
             authViewModel.clearRegisterSuccess()
+            onRegisterSuccess(targetEmail)
         }
     }
 
+    // If authenticated through Google login
     LaunchedEffect(isAuthenticated) {
         if (isAuthenticated) {
             onLoginClick()
         }
     }
 
-    // Show error snackbar
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(error) {
         error?.let {
@@ -127,6 +128,10 @@ fun RegisterScreen(
             authViewModel.clearError()
         }
     }
+
+    val isPasswordValid = password.length >= 8
+    val isConfirmMatch = password.isNotEmpty() && password == confirmPassword
+    val isFormValid = name.isNotBlank() && email.isNotBlank() && isPasswordValid && isConfirmMatch
 
     Scaffold(
         snackbarHost = {
@@ -145,8 +150,8 @@ fun RegisterScreen(
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(
-                            imageVector = Icons.Default.ArrowBackIosNew,
-                            contentDescription = "Back"
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Kembali"
                         )
                     }
                 },
@@ -189,7 +194,7 @@ fun RegisterScreen(
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "PinjamIn",
+                text = "PinjamIn Perpus",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.ExtraBold,
                 color = Primary
@@ -198,13 +203,14 @@ fun RegisterScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Daftar cepat untuk mulai menjelajah katalog. Data member bisa dilengkapi nanti saat mengajukan member.",
+                text = "Buat akun Anda hanya dengan beberapa langkah sederhana. Akun ini langsung dapat digunakan untuk menjelajah koleksi perpustakaan.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(28.dp))
 
+            // Google Sign In
             OutlinedButton(
                 onClick = {
                     if (webClientId.isBlank()) {
@@ -220,21 +226,54 @@ fun RegisterScreen(
                     .height(52.dp),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Icon(Icons.Default.AccountCircle, contentDescription = null)
+                Icon(
+                    painter = painterResource(R.drawable.ic_google),
+                    contentDescription = null,
+                    // Warna asli logo Google (4 warna), tanpa tint.
+                    tint = Color.Unspecified,
+                    modifier = Modifier.size(22.dp)
+                )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text("Daftar / Masuk dengan Google", fontWeight = FontWeight.SemiBold)
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
-            // Form Fields
+            // Divider
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                HorizontalDivider(
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.outline
+                )
+                Text(
+                    text = "Atau via Email",
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    letterSpacing = 1.sp
+                )
+                HorizontalDivider(
+                    modifier = Modifier.weight(1f),
+                    color = MaterialTheme.colorScheme.outline
+                )
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
 
             // Full Name
             RegisterTextField(
                 value = name,
                 onValueChange = { name = it },
                 label = "Nama Lengkap",
-                placeholder = "Masukkan nama lengkap",
+                placeholder = "Masukkan nama lengkap Anda",
+                leadingIcon = {
+                    Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                },
                 enabled = !loading,
                 imeAction = ImeAction.Next,
                 onNext = { focusManager.moveFocus(FocusDirection.Down) }
@@ -247,126 +286,15 @@ fun RegisterScreen(
                 value = email,
                 onValueChange = { email = it },
                 label = "Email",
-                placeholder = "contoh@email.com",
-                trailingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Email,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                placeholder = "nama@email.com",
+                leadingIcon = {
+                    Icon(Icons.Default.Email, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                 },
                 keyboardType = KeyboardType.Email,
                 enabled = !loading,
                 imeAction = ImeAction.Next,
                 onNext = { focusManager.moveFocus(FocusDirection.Down) }
             )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Phone
-            RegisterTextField(
-                value = phone,
-                onValueChange = { phone = it },
-                label = "Nomor HP (Opsional)",
-                placeholder = "Isi saat ajukan member",
-                trailingIcon = {
-                    Icon(
-                        imageVector = Icons.Default.Smartphone,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                },
-                keyboardType = KeyboardType.Phone,
-                enabled = !loading,
-                imeAction = ImeAction.Next,
-                onNext = { focusManager.moveFocus(FocusDirection.Down) }
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Address
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Alamat (Opsional)",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-
-                OutlinedTextField(
-                    value = address,
-                    onValueChange = { address = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Masukkan alamat lengkap") },
-                    enabled = !loading,
-                    minLines = 2,
-                    maxLines = 3,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = Primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                        unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                    )
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Member Type Dropdown - matches backend enum: 'Siswa', 'Mahasiswa', 'Dosen', 'Umum'
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Rencana Tipe Member (Opsional)",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-
-                ExposedDropdownMenuBox(
-                    expanded = typeExpanded,
-                    onExpandedChange = { typeExpanded = !typeExpanded }
-                ) {
-                    OutlinedTextField(
-                        value = selectedType,
-                        onValueChange = {},
-                        readOnly = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .menuAnchor(),
-                        trailingIcon = {
-                            ExposedDropdownMenuDefaults.TrailingIcon(expanded = typeExpanded)
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Primary,
-                            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                            focusedContainerColor = MaterialTheme.colorScheme.surface,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surface
-                        )
-                    )
-
-                    ExposedDropdownMenu(
-                        expanded = typeExpanded,
-                        onDismissRequest = { typeExpanded = false }
-                    ) {
-                        memberTypes.forEach { type ->
-                            DropdownMenuItem(
-                                text = { Text(type) },
-                                onClick = {
-                                    selectedType = type
-                                    typeExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-            }
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -386,12 +314,15 @@ fun RegisterScreen(
                     value = password,
                     onValueChange = { password = it },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("Minimal 6 karakter") },
+                    placeholder = { Text("Minimal 8 karakter") },
+                    leadingIcon = {
+                        Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
                     trailingIcon = {
                         IconButton(onClick = { showPassword = !showPassword }) {
                             Icon(
                                 imageVector = if (showPassword) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                contentDescription = null,
+                                contentDescription = if (showPassword) "Sembunyikan password" else "Tampilkan password",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -435,11 +366,14 @@ fun RegisterScreen(
                     onValueChange = { confirmPassword = it },
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("Ulangi password") },
+                    leadingIcon = {
+                        Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    },
                     trailingIcon = {
                         IconButton(onClick = { showConfirmPassword = !showConfirmPassword }) {
                             Icon(
                                 imageVector = if (showConfirmPassword) Icons.Default.Visibility else Icons.Default.VisibilityOff,
-                                contentDescription = null,
+                                contentDescription = if (showConfirmPassword) "Sembunyikan password" else "Tampilkan password",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -447,16 +381,23 @@ fun RegisterScreen(
                     singleLine = true,
                     enabled = !loading,
                     visualTransformation = if (showConfirmPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                    isError = confirmPassword.isNotEmpty() && password != confirmPassword,
-                    supportingText = if (confirmPassword.isNotEmpty() && password != confirmPassword) {
-                        { Text("Password tidak cocok", color = Error) }
-                    } else null,
+                    isError = confirmPassword.isNotEmpty() && !isConfirmMatch,
+                    supportingText = {
+                        if (confirmPassword.isNotEmpty() && !isConfirmMatch) {
+                            Text("Password tidak cocok", color = Error)
+                        }
+                    },
                     keyboardOptions = KeyboardOptions(
                         keyboardType = KeyboardType.Password,
                         imeAction = ImeAction.Done
                     ),
                     keyboardActions = KeyboardActions(
-                        onDone = { focusManager.clearFocus() }
+                        onDone = {
+                            focusManager.clearFocus()
+                            if (isFormValid && !loading) {
+                                authViewModel.registerUser(name.trim(), email.trim(), password, confirmPassword)
+                            }
+                        }
                     ),
                     shape = RoundedCornerShape(12.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -468,31 +409,61 @@ fun RegisterScreen(
                 )
             }
 
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(28.dp))
+
+            // ---- Verifikasi keamanan (Cloudflare Turnstile) ----
+            // Tidak tampil pada alur normal: hanya muncul bila server mengembalikan
+            // captcha_required atau token ditolak. Implementasi: WebView yang memuat
+            // halaman /captcha milik backend.
+            if (captchaVisible) {
+                Text(
+                    text = "Verifikasi keamanan",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                TurnstileWebView(
+                    action = captchaAction,
+                    onToken = { authViewModel.onCaptchaToken(it) },
+                    onFailure = { authViewModel.onCaptchaFailure(it) }
+                )
+
+                captchaError?.let { message ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                    TextButton(onClick = { authViewModel.retryCaptcha() }) {
+                        Text("Coba lagi", color = Primary, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
 
             // Register Button
-                val isFormValid = name.isNotBlank() && email.isNotBlank() &&
-                    password.length >= 6 && password == confirmPassword
-
             Button(
                 onClick = {
-                    authViewModel.register(
+                    focusManager.clearFocus()
+                    authViewModel.registerUser(
                         name = name.trim(),
                         email = email.trim(),
                         password = password,
-                        phone = phone.trim().ifBlank { null },
-                        address = address.trim().ifBlank { null },
-                        type = if (phone.isNotBlank() && address.isNotBlank()) selectedType else null
+                        passwordConfirmation = confirmPassword
                     )
                 },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(56.dp),
-                enabled = !loading && isFormValid,
+                    .height(54.dp),
+                enabled = !loading && isFormValid && !captchaVisible,
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Primary),
                 elevation = ButtonDefaults.buttonElevation(
-                    defaultElevation = 6.dp,
+                    defaultElevation = 4.dp,
                     pressedElevation = 2.dp
                 )
             ) {
@@ -504,19 +475,19 @@ fun RegisterScreen(
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
-                        text = "Mendaftar...",
+                        text = "Mendaftarkan Akun...",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                 } else {
                     Text(
-                        text = "Daftar Sekarang",
+                        text = "Daftar Akun",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Icon(
-                        imageVector = Icons.Default.ArrowForward,
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                         contentDescription = null,
                         modifier = Modifier.size(20.dp)
                     )
@@ -550,67 +521,7 @@ fun RegisterScreen(
             }
 
             Spacer(modifier = Modifier.height(32.dp))
-
-            // Footer
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Syarat & Ketentuan",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.width(24.dp))
-                Text(
-                    text = "Kebijakan Privasi",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
         }
-    }
-
-    // Success Dialog
-    if (showSuccessDialog) {
-        AlertDialog(
-            onDismissRequest = { },
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.CheckCircle,
-                    contentDescription = null,
-                    tint = Success,
-                    modifier = Modifier.size(48.dp)
-                )
-            },
-            title = {
-                Text(
-                    text = "Registrasi Berhasil!",
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Text(
-                    text = successMessage ?: "Akun Anda sedang menunggu persetujuan admin. Silakan login setelah akun disetujui.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showSuccessDialog = false
-                        authViewModel.clearSuccessMessage()
-                        onRegisterSuccess()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Primary)
-                ) {
-                    Text("OK, Ke Halaman Login")
-                }
-            }
-        )
     }
 }
 
@@ -620,6 +531,7 @@ private fun RegisterTextField(
     onValueChange: (String) -> Unit,
     label: String,
     placeholder: String,
+    leadingIcon: @Composable (() -> Unit)? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
     enabled: Boolean = true,
@@ -642,6 +554,7 @@ private fun RegisterTextField(
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth(),
             placeholder = { Text(placeholder) },
+            leadingIcon = leadingIcon,
             trailingIcon = trailingIcon,
             singleLine = true,
             enabled = enabled,

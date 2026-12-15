@@ -46,6 +46,22 @@ class FinePaymentTestingSeeder extends Seeder
             ]
         );
 
+        // Create/link central User so tester can login without OTP (email_verified_at set skips OTP check).
+        // Role 'tester' bypasses EnsureActiveMember middleware for free testing access to all features.
+        $testUser = User::updateOrCreate(
+            ['email' => $testEmail],
+            [
+                'name' => 'Mobile Fine Tester',
+                'password' => Hash::make($testPassword),
+                'phone' => '081300009000',
+                'role' => 'tester',
+                'status' => 'active',
+                'email_verified_at' => now(),
+            ]
+        );
+
+        $member->update(['user_id' => $testUser->id]);
+
         // Reset old test fine transactions/cases to keep each seed run deterministic.
         FineTransaction::where('member_id', $member->id)->delete();
         FineCase::where('member_id', $member->id)->delete();

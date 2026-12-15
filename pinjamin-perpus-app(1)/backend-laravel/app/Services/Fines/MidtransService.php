@@ -22,7 +22,7 @@ class MidtransService
         }
 
         $serverKey = (string) config('services.midtrans.server_key');
-        $apiBaseUrl = $this->resolveApiBaseUrl();
+        $snapBaseUrl = $this->resolveSnapBaseUrl();
         $expiryMinutes = max(5, (int) config('services.midtrans.expiry_minutes', 60));
         $callbackBaseUrl = rtrim((string) config('services.midtrans.callback_base_url', ''), '/');
         if ($callbackBaseUrl === '') {
@@ -45,15 +45,15 @@ class MidtransService
                 'phone' => $fineCase->member->phone,
             ],
             'callbacks' => [
-                'finish' => $usePublicCallbacks ? $callbackBaseUrl . '/payment/finish' : null,
-                'unfinish' => $usePublicCallbacks ? $callbackBaseUrl . '/payment/pending' : null,
-                'error' => $usePublicCallbacks ? $callbackBaseUrl . '/payment/error' : null,
+                'finish' => $usePublicCallbacks ? $callbackBaseUrl.'/payment/finish' : null,
+                'unfinish' => $usePublicCallbacks ? $callbackBaseUrl.'/payment/pending' : null,
+                'error' => $usePublicCallbacks ? $callbackBaseUrl.'/payment/error' : null,
             ],
             'item_details' => [[
-                'id' => 'fine-case-' . $fineCase->id,
+                'id' => 'fine-case-'.$fineCase->id,
                 'price' => $payableAmount,
                 'quantity' => 1,
-                'name' => 'Pembayaran denda ' . $fineCase->code,
+                'name' => 'Pembayaran denda '.$fineCase->code,
             ]],
             'expiry' => [
                 'start_time' => now()->format('Y-m-d H:i:s O'),
@@ -69,9 +69,9 @@ class MidtransService
 
         $response = Http::withBasicAuth($serverKey, '')
             ->acceptJson()
-            ->post(rtrim($apiBaseUrl, '/') . '/snap/v1/transactions', $payload);
+            ->post(rtrim($snapBaseUrl, '/').'/snap/v1/transactions', $payload);
 
-        if (!$response->successful()) {
+        if (! $response->successful()) {
             Log::error('Midtrans Snap create transaction failed', [
                 'status' => $response->status(),
                 'response' => $response->json(),
@@ -111,9 +111,9 @@ class MidtransService
         $expected = hash(
             'sha512',
             ($payload['order_id'] ?? '')
-            . ($payload['status_code'] ?? '')
-            . ($payload['gross_amount'] ?? '')
-            . config('services.midtrans.server_key')
+            .($payload['status_code'] ?? '')
+            .($payload['gross_amount'] ?? '')
+            .config('services.midtrans.server_key')
         );
 
         return hash_equals($expected, (string) ($payload['signature_key'] ?? ''));
@@ -122,7 +122,7 @@ class MidtransService
     public function storePendingTransaction(FineCase $fineCase, array $snap, ?string $notes = null): FineTransaction
     {
         return FineTransaction::create([
-            'payment_code' => 'MID-' . now()->format('YmdHis') . '-' . strtoupper(substr(bin2hex(random_bytes(3)), 0, 6)),
+            'payment_code' => 'MID-'.now()->format('YmdHis').'-'.strtoupper(substr(bin2hex(random_bytes(3)), 0, 6)),
             'fine_case_id' => $fineCase->id,
             'member_id' => $fineCase->member_id,
             'method' => 'midtrans',
@@ -147,7 +147,7 @@ class MidtransService
             $response = Http::withBasicAuth($serverKey, '')
                 ->timeout(8)
                 ->acceptJson()
-                ->get($apiBaseUrl . '/v2/' . urlencode($orderId) . '/status');
+                ->get($apiBaseUrl.'/v2/'.urlencode($orderId).'/status');
 
             if ($response->status() === 404) {
                 return null;
@@ -174,9 +174,46 @@ class MidtransService
         }
     }
 
+    /**
+     * Susun ulang payload Snap dari transaksi pending yang sudah ada.
+     *
+     * Dipakai untuk menolak pembuatan order baru saat tagihan yang sama masih
+     * punya transaksi aktif: klien menerima tautan yang sama, bukan order kedua
+     * yang bisa membuat anggota membayar dua kali.
+     *
+     * @return array{order_id:string, token:?string, redirect_url:?string, expires_at:mixed}
+     */
+    public function reuseSnapTransaction(FineTransaction $transaction): array
+    {
+        $raw = is_array($transaction->gateway_raw_response) ? $transaction->gateway_raw_response : [];
+
+        return [
+            'order_id' => (string) $transaction->gateway_order_id,
+            'token' => $raw['token'] ?? null,
+            'redirect_url' => $raw['redirect_url'] ?? null,
+            'expires_at' => $transaction->expires_at,
+        ];
+    }
+
     private function generateOrderId(FineCase $fineCase): string
     {
-        return 'fine-' . $fineCase->id . '-' . now()->format('YmdHis') . '-' . strtoupper(substr(bin2hex(random_bytes(2)), 0, 4));
+        return 'fine-'.$fineCase->id.'-'.now()->format('YmdHis').'-'.strtoupper(substr(bin2hex(random_bytes(2)), 0, 4));
+    }
+
+    /**
+     * Host Snap (`app.sandbox.midtrans.com`). Berbeda dari host Core API
+     * (`api.sandbox.midtrans.com`) yang dipakai untuk cek status transaksi.
+     */
+    private function resolveSnapBaseUrl(): string
+    {
+        $configured = trim((string) config('services.midtrans.base_url', ''));
+        if ($configured !== '') {
+            return rtrim($configured, '/');
+        }
+
+        return config('services.midtrans.is_production')
+            ? 'https://app.midtrans.com'
+            : 'https://app.sandbox.midtrans.com';
     }
 
     private function resolveApiBaseUrl(): string
@@ -222,12 +259,12 @@ class MidtransService
         }
 
         $host = parse_url($url, PHP_URL_HOST);
-        if (!$host) {
+        if (! $host) {
             return false;
         }
 
         $host = strtolower($host);
 
-        return !in_array($host, ['localhost', '127.0.0.1', '::1'], true);
+        return ! in_array($host, ['localhost', '127.0.0.1', '::1'], true);
     }
 }

@@ -1,5 +1,9 @@
 package com.pinjaminperpus.mobile_android.ui.screens.login
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -9,17 +13,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -38,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInOptions
 import com.google.android.gms.common.api.ApiException
+import com.pinjaminperpus.mobile_android.ui.components.TurnstileWebView
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,7 +50,8 @@ fun LoginScreen(
     authViewModel: AuthViewModel,
     onLoginSuccess: () -> Unit,
     onRegisterClick: () -> Unit,
-    onQrLoginClick: () -> Unit = {}
+    onForgotPasswordClick: () -> Unit = {},
+    onVerificationRequired: (String) -> Unit = {}
 ) {
     // Form state - variable names match web-staff LoginView.vue
     var email by remember { mutableStateOf("") }
@@ -92,11 +98,26 @@ fun LoginScreen(
     val loading by authViewModel.loading.collectAsState()
     val error by authViewModel.error.collectAsState()
     val isAuthenticated by authViewModel.isAuthenticated.collectAsState()
+    val verificationRequiredEmail by authViewModel.verificationRequiredEmail.collectAsState()
+
+    // Cloudflare Turnstile: hanya tampil bila server meminta (captcha_required)
+    // atau menolak token. Login normal tidak melihat widget ini sama sekali.
+    val captchaVisible by authViewModel.captchaVisible.collectAsState()
+    val captchaAction by authViewModel.captchaAction.collectAsState()
+    val captchaError by authViewModel.captchaError.collectAsState()
 
     // Navigate on successful auth
     LaunchedEffect(isAuthenticated) {
         if (isAuthenticated) {
             onLoginSuccess()
+        }
+    }
+
+    // Intercept unverified email on login and navigate to OTP screen
+    LaunchedEffect(verificationRequiredEmail) {
+        verificationRequiredEmail?.let { targetEmail ->
+            authViewModel.clearVerificationRequired()
+            onVerificationRequired(targetEmail)
         }
     }
 
@@ -108,9 +129,15 @@ fun LoginScreen(
                 message = it,
                 duration = SnackbarDuration.Short
             )
+            // R12: input tidak dihapus saat autentikasi gagal, kecuali password.
+            password = ""
             authViewModel.clearError()
         }
     }
+
+    // Animasi masuk sederhana untuk header (logo + sapaan)
+    var headerShown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { headerShown = true }
 
     Scaffold(
         snackbarHost = {
@@ -138,43 +165,45 @@ fun LoginScreen(
                     .statusBarsPadding(),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(modifier = Modifier.height(56.dp))
+                Spacer(modifier = Modifier.height(48.dp))
 
-                // Logo and Branding
-                Surface(
-                    modifier = Modifier.size(96.dp),
-                    shape = RoundedCornerShape(24.dp),
-                    color = Primary.copy(alpha = 0.1f),
-                    shadowElevation = 2.dp
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.fillMaxSize()
-                    ) {
-                        Text(
-                            text = "📚",
-                            style = MaterialTheme.typography.displayMedium
-                        )
-                    }
-                }
+                // Logo & branding — lockup resmi dari storage (ikon + nama)
+                val logoAlpha by animateFloatAsState(
+                    targetValue = if (headerShown) 1f else 0f,
+                    animationSpec = tween(durationMillis = 600),
+                    label = "loginLogoAlpha"
+                )
+                val logoOffset by animateDpAsState(
+                    targetValue = if (headerShown) 0.dp else 20.dp,
+                    animationSpec = tween(durationMillis = 600),
+                    label = "loginLogoOffset"
+                )
+                Image(
+                    painter = painterResource(R.drawable.logo_login),
+                    contentDescription = "Logo PinjamIn Perpus",
+                    modifier = Modifier
+                        .width(230.dp)
+                        .alpha(logoAlpha)
+                        .offset(y = logoOffset)
+                )
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
-                // App Title
+                // Sapaan
                 Text(
-                    text = "PinjamIn Perpus",
+                    text = "Selamat datang kembali",
                     style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.ExtraBold,
                     color = MaterialTheme.colorScheme.onBackground
                 )
 
                 Text(
-                    text = "Selamat datang kembali",
+                    text = "Masuk untuk melanjutkan membaca",
                     style = MaterialTheme.typography.bodyLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Spacer(modifier = Modifier.height(48.dp))
+                Spacer(modifier = Modifier.height(40.dp))
 
                 // Email Field
                 Column(
@@ -287,7 +316,7 @@ fun LoginScreen(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
-                    TextButton(onClick = { /* TODO */ }) {
+                    TextButton(onClick = onForgotPasswordClick) {
                         Text(
                             text = "Lupa Password?",
                             style = MaterialTheme.typography.labelLarge,
@@ -299,6 +328,38 @@ fun LoginScreen(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
+                // ---- Verifikasi keamanan (Cloudflare Turnstile) ----
+                // Hanya muncul bila login sebelumnya gagal berulang (mode kondisional).
+                if (captchaVisible) {
+                    Text(
+                        text = "Verifikasi keamanan",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    TurnstileWebView(
+                        action = captchaAction,
+                        onToken = { authViewModel.onCaptchaToken(it) },
+                        onFailure = { authViewModel.onCaptchaFailure(it) }
+                    )
+
+                    captchaError?.let { message ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        TextButton(onClick = { authViewModel.retryCaptcha() }) {
+                            Text("Coba lagi", color = Primary, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+                }
+
                 // Login Button with loading state
                 Button(
                     onClick = {
@@ -309,7 +370,7 @@ fun LoginScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(56.dp),
-                    enabled = !loading && email.isNotBlank() && password.isNotBlank(),
+                    enabled = !loading && email.isNotBlank() && password.isNotBlank() && !captchaVisible,
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Primary),
                     elevation = ButtonDefaults.buttonElevation(
@@ -384,9 +445,11 @@ fun LoginScreen(
                     border = ButtonDefaults.outlinedButtonBorder
                 ) {
                     Icon(
-                        imageVector = Icons.Default.AccountCircle,
+                        painter = painterResource(R.drawable.ic_google),
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onBackground
+                        // Warna asli logo Google (4 warna), tanpa tint.
+                        tint = Color.Unspecified,
+                        modifier = Modifier.size(22.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
                     Text(
@@ -398,37 +461,6 @@ fun LoginScreen(
                 }
 
                 Spacer(modifier = Modifier.height(12.dp))
-
-                // QR Login Button
-                OutlinedButton(
-                    onClick = onQrLoginClick,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    border = ButtonDefaults.outlinedButtonBorder
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.QrCodeScanner,
-                            contentDescription = null,
-                            modifier = Modifier.padding(6.dp),
-                            tint = Primary
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = "Login dengan QR",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
 
                 // Register Link
                 Row(

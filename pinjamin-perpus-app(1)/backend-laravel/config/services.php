@@ -58,6 +58,10 @@ return [
         'logo_url' => env('NOTIFICATION_LOGO_URL'),
     ],
 
+    'google' => [
+        'client_id' => env('GOOGLE_CLIENT_ID'),
+    ],
+
     'midtrans' => [
         'merchant_id' => env('MIDTRANS_MERCHANT_ID'),
         'server_key' => env('MIDTRANS_SERVER_KEY'),
@@ -68,6 +72,36 @@ return [
         'callback_base_url' => env('MIDTRANS_CALLBACK_BASE_URL'),
         'enabled_payments' => env('MIDTRANS_ENABLED_PAYMENTS'),
         'expiry_minutes' => env('MIDTRANS_EXPIRY_MINUTES', 60),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Cloudflare Turnstile
+    |--------------------------------------------------------------------------
+    |
+    | 'enabled'  : kill switch. false = enforcement dimatikan (rollback tanpa deploy).
+    | 'sitekey'  : PUBLIK. Dipakai halaman host /captcha dan endpoint config Android.
+    | 'secret'   : RAHASIA. Hanya untuk siteverify. Jangan pernah dikirim ke klien.
+    |
+    | 'expected_hostnames' kosong berarti pemeriksaan hostname dilewati. Itu hanya
+    | boleh terjadi di development (test keys tidak mengembalikan hostname bermakna).
+    | Di produksi WAJIB diisi — lihat scripts/check-turnstile-keys.sh.
+    |
+    */
+
+    'turnstile' => [
+        'enabled' => (bool) env('TURNSTILE_ENFORCE', false),
+        'sitekey' => env('TURNSTILE_SITEKEY'),
+        'secret' => env('TURNSTILE_SECRET_KEY'),
+        'expected_hostnames' => array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env('TURNSTILE_EXPECTED_HOSTNAMES', ''))
+        ))),
+        'timeout' => (int) env('TURNSTILE_TIMEOUT', 5),
+        // Token Cloudflare berlaku 300 detik; verdict tidak perlu disimpan lebih lama.
+        'verdict_ttl' => 300,
+        // Dikirim hanya bila IP kita benar-benar dapat dipercaya (trustProxies benar).
+        'send_remote_ip' => (bool) env('TURNSTILE_SEND_REMOTE_IP', false),
     ],
 
 ];

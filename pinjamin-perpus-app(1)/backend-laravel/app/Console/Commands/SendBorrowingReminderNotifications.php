@@ -30,7 +30,7 @@ class SendBorrowingReminderNotifications extends Command
 
         $count = 0;
         foreach ($borrowings as $borrowing) {
-            if (!$borrowing->member || !$borrowing->book) {
+            if (! $borrowing->member || ! $borrowing->book) {
                 continue;
             }
 
@@ -77,6 +77,7 @@ class SendBorrowingReminderNotifications extends Command
         }
 
         $this->info("Reminder notifications processed: {$count}");
+
         return self::SUCCESS;
     }
 }

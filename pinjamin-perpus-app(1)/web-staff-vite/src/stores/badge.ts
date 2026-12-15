@@ -1,11 +1,9 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { confirmationService } from '@/services'
-import { reviewService } from '@/services'
 
 export const useBadgeStore = defineStore('badge', () => {
   const confirmationCount = ref(0)
-  const reportedReviewCount = ref(0)
   const isLoading = ref(false)
 
   let pollInterval: ReturnType<typeof setInterval> | null = null
@@ -21,20 +19,9 @@ export const useBadgeStore = defineStore('badge', () => {
     }
   }
 
-  const fetchReportedReviewCount = async () => {
-    try {
-      const response = await reviewService.getReportedReviews()
-      if (response.success && response.data) {
-        reportedReviewCount.value = Array.isArray(response.data) ? response.data.length : 0
-      }
-    } catch (err) {
-      console.error('Failed to fetch reported review count:', err)
-    }
-  }
-
   const fetchAll = async () => {
     isLoading.value = true
-    await Promise.all([fetchConfirmationCount(), fetchReportedReviewCount()])
+    await Promise.all([fetchConfirmationCount()])
     isLoading.value = false
   }
 
@@ -53,12 +40,10 @@ export const useBadgeStore = defineStore('badge', () => {
 
   return {
     confirmationCount,
-    reportedReviewCount,
     isLoading,
-    fetchAll,
     fetchConfirmationCount,
-    fetchReportedReviewCount,
+    fetchAll,
     startPolling,
-    stopPolling,
+    stopPolling
   }
 })

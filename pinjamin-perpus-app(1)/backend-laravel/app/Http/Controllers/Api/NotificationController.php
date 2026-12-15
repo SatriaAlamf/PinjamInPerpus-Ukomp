@@ -13,37 +13,59 @@ class NotificationController extends Controller
 {
     use ApiResponse;
 
-    public function __construct(private readonly DeviceTokenRepository $deviceTokenRepository)
-    {
-    }
+    public function __construct(private readonly DeviceTokenRepository $deviceTokenRepository) {}
 
     /**
      * Get notifications for authenticated member
      */
     public function index(Request $request)
     {
-        $member = $request->user();
-        
-        $query = Notification::where('member_id', $member->id);
+        $query = $this->ownerQuery($request);
 
-        // Filter by read status
+        if ($request->filled('category')) {
+            $query->where('category', $request->string('category'));
+        }
+
         if ($request->has('is_read')) {
             $query->where('is_read', $request->boolean('is_read'));
         }
 
-        // Filter by type
         if ($request->has('type')) {
             $query->where('type', $request->type);
         }
 
-        // Sorting
-        $query->orderBy('created_at', 'desc');
+        $perPage = (int) $request->get('per_page', 20);
 
-        // Pagination
-        $perPage = $request->get('per_page', 20);
-        $notifications = $query->paginate($perPage);
+        $paginator = $query->with(['actor.socialProfile'])
+            ->orderByDesc('created_at')
+            ->paginate(max(1, min(50, $perPage)));
 
-        return $this->paginatedResponse($notifications);
+        $paginator->getCollection()->transform(fn (Notification $notification) => $this->present($notification));
+
+        return $this->paginatedResponse($paginator);
+    }
+
+    /**
+     * Bentuk kartu notifikasi: baris mentah + objek aktor (avatar, nama,
+     * username) untuk ditampilkan di samping judul.
+     */
+    private function present(Notification $notification): array
+    {
+        $payload = $notification->toArray();
+
+        $actor = $notification->actor;
+        $profile = $actor?->socialProfile;
+
+        $payload['actor'] = $actor ? [
+            'id' => $actor->id,
+            'name' => $profile?->display_name ?? $actor->name,
+            'username' => $profile?->username,
+            'avatar_url' => $profile?->avatar_path
+                ? \Illuminate\Support\Facades\Storage::disk('public')->url($profile->avatar_path)
+                : null,
+        ] : null;
+
+        return $payload;
     }
 
     /**
@@ -51,15 +73,21 @@ class NotificationController extends Controller
      */
     public function unreadCount(Request $request)
     {
-        $member = $request->user();
-        
-        $count = Notification::where('member_id', $member->id)
+        $counts = $this->ownerQuery($request)
             ->where('is_read', false)
-            ->count();
+            ->selectRaw('category, COUNT(*) as total')
+            ->groupBy('category')
+            ->pluck('total', 'category');
 
-        return $this->successResponse([
-            'unread_count' => $count,
-        ]);
+        $payload = [
+            'unread_count' => (int) $counts->sum(),
+            'total' => (int) $counts->sum(),
+            'community' => (int) ($counts['community'] ?? 0),
+            'library' => (int) ($counts['library'] ?? 0),
+            'system' => (int) ($counts['system'] ?? 0),
+        ];
+
+        return $this->successResponse($payload);
     }
 
     /**
@@ -67,14 +95,13 @@ class NotificationController extends Controller
      */
     public function markAsRead(Notification $notification)
     {
-        // Check ownership
-        if ($notification->member_id !== request()->user()->id) {
-            return $this->errorResponse('Anda tidak memiliki akses ke notifikasi ini', 403);
+        if (! $this->ownsNotification(request(), $notification)) {
+            return $this->errorResponse('Notifikasi tidak ditemukan', 404);
         }
 
-        $notification->update(['is_read' => true]);
+        $notification->update(['is_read' => true, 'read_at' => now()]);
 
-        return $this->successResponse($notification, 'Notifikasi ditandai sudah dibaca');
+        return $this->successResponse($notification->fresh(), 'Notifikasi ditandai sudah dibaca');
     }
 
     /**
@@ -82,13 +109,15 @@ class NotificationController extends Controller
      */
     public function markAllAsRead(Request $request)
     {
-        $member = $request->user();
+        $query = $this->ownerQuery($request)->where('is_read', false);
 
-        Notification::where('member_id', $member->id)
-            ->where('is_read', false)
-            ->update(['is_read' => true]);
+        if ($request->filled('category')) {
+            $query->where('category', $request->string('category'));
+        }
 
-        return $this->successResponse(null, 'Semua notifikasi ditandai sudah dibaca');
+        $updated = $query->update(['is_read' => true, 'read_at' => now()]);
+
+        return $this->successResponse(['updated' => $updated], 'Semua notifikasi ditandai sudah dibaca');
     }
 
     /**
@@ -96,9 +125,8 @@ class NotificationController extends Controller
      */
     public function destroy(Notification $notification)
     {
-        // Check ownership
-        if ($notification->member_id !== request()->user()->id) {
-            return $this->errorResponse('Anda tidak memiliki akses ke notifikasi ini', 403);
+        if (! $this->ownsNotification(request(), $notification)) {
+            return $this->errorResponse('Notifikasi tidak ditemukan', 404);
         }
 
         $notification->delete();
@@ -111,13 +139,42 @@ class NotificationController extends Controller
      */
     public function clearRead(Request $request)
     {
-        $member = $request->user();
-
-        Notification::where('member_id', $member->id)
-            ->where('is_read', true)
-            ->delete();
+        $this->ownerQuery($request)->where('is_read', true)->delete();
 
         return $this->successResponse(null, 'Notifikasi yang sudah dibaca berhasil dihapus');
+    }
+
+    /**
+     * Query notifikasi milik user: kanonik `user_id`, dengan fallback baris
+     * legacy (`user_id` null) yang masih memakai `member_id`.
+     */
+    private function ownerQuery(Request $request)
+    {
+        $user = $request->user();
+        $memberId = $user->member?->id;
+
+        return Notification::query()->where(function ($query) use ($user, $memberId) {
+            $query->where('user_id', $user->id);
+
+            if ($memberId) {
+                $query->orWhere(function ($legacy) use ($memberId) {
+                    $legacy->whereNull('user_id')->where('member_id', $memberId);
+                });
+            }
+        });
+    }
+
+    private function ownsNotification(Request $request, Notification $notification): bool
+    {
+        $user = $request->user();
+
+        if ($notification->user_id !== null) {
+            return $notification->user_id === $user->id;
+        }
+
+        $memberId = $user->member?->id;
+
+        return $memberId !== null && $notification->member_id === $memberId;
     }
 
     /**
@@ -147,7 +204,7 @@ class NotificationController extends Controller
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('title', 'like', "%{$search}%")
-                  ->orWhere('message', 'like', "%{$search}%");
+                    ->orWhere('message', 'like', "%{$search}%");
             });
         }
 
@@ -232,15 +289,15 @@ class NotificationController extends Controller
 
         // Send one FCM topic push to all subscribed devices
         try {
-            $fcmService = new FcmService();
+            $fcmService = new FcmService;
             $fcmService->sendToTopic('all_members', $request->title, $request->message, $type);
         } catch (\Exception $e) {
-            \Illuminate\Support\Facades\Log::warning('FCM broadcast failed: ' . $e->getMessage());
+            \Illuminate\Support\Facades\Log::warning('FCM broadcast failed: '.$e->getMessage());
         }
 
         return $this->successResponse([
             'sent_count' => $count,
-        ], 'Notifikasi broadcast berhasil dikirim ke ' . $count . ' anggota');
+        ], 'Notifikasi broadcast berhasil dikirim ke '.$count.' anggota');
     }
 
     /**
@@ -249,6 +306,7 @@ class NotificationController extends Controller
     public function staffDestroy(Notification $notification)
     {
         $notification->delete();
+
         return $this->successResponse(null, 'Notifikasi berhasil dihapus');
     }
 
@@ -270,7 +328,8 @@ class NotificationController extends Controller
             'app_version' => 'nullable|string|max:50',
         ]);
 
-        $member = $request->user();
+        $user = $request->user();
+        $member = $user->member ?? $user;
 
         // Remove this token from any other member (handles device switching accounts)
         \App\Models\Member::where('fcm_token', $request->fcm_token)
@@ -302,9 +361,10 @@ class NotificationController extends Controller
      */
     public function removeFcmToken(Request $request)
     {
-        $member = $request->user();
+        $user = $request->user();
+        $member = $user->member ?? $user;
 
-        if (!empty($member->fcm_token)) {
+        if (! empty($member->fcm_token)) {
             $this->deviceTokenRepository->deactivateToken($member->fcm_token);
         }
 

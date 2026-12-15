@@ -15,10 +15,19 @@ class Notification extends Model
      * The attributes that are mass assignable.
      */
     protected $fillable = [
+        'user_id',
         'member_id',
+        'actor_id',
+        'category',
+        'group_key',
+        'deep_link',
         'title',
         'message',
         'type',
+        'action',
+        'subject_type',
+        'subject_id',
+        'thumbnail_url',
         'event_type',
         'channel',
         'delivery_status',
@@ -44,7 +53,23 @@ class Notification extends Model
     }
 
     /**
-     * Get the member this notification belongs to
+     * Pemilik kanonik baru (Phase 4). Guest punya user tanpa member.
+     */
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Pengguna pemicu notifikasi (avatar + nama pada kartu).
+     */
+    public function actor()
+    {
+        return $this->belongsTo(User::class, 'actor_id');
+    }
+
+    /**
+     * Get the member this notification belongs to (legacy)
      */
     public function member()
     {
@@ -70,13 +95,9 @@ class Notification extends Model
     /**
      * Create notification helper — also sends FCM push notification.
      *
-     * @param int $memberId
-     * @param string $title
-     * @param string $message
-     * @param string $type
-     * @param array|null $data
-     * @param bool $sendPush Whether to send FCM push notification (default: true)
-     * @return self
+     * @param  bool  $sendPush  Whether to send FCM push notification (default: true)
+     * @param  string|null  $idempotencyKey  Kunci unik agar job berulang tidak
+     *                                      mengirim notifikasi yang sama dua kali.
      */
     public static function createForMember(
         int $memberId,
@@ -84,7 +105,8 @@ class Notification extends Model
         string $message,
         string $type,
         ?array $data = null,
-        bool $sendPush = true
+        bool $sendPush = true,
+        ?string $idempotencyKey = null
     ): self {
         $notification = self::create([
             'member_id' => $memberId,
@@ -94,16 +116,17 @@ class Notification extends Model
             'event_type' => null,
             'channel' => 'in_app,push',
             'delivery_status' => 'pending',
+            'idempotency_key' => $idempotencyKey,
             'data' => $data,
         ]);
 
         // Send FCM push notification asynchronously
         if ($sendPush) {
             try {
-                $fcmService = new FcmService();
+                $fcmService = new FcmService;
                 $fcmService->sendToMember($memberId, $title, $message, $type, $notification->id);
             } catch (\Exception $e) {
-                Log::warning('FCM push failed for notification #' . $notification->id . ': ' . $e->getMessage());
+                Log::warning('FCM push failed for notification #'.$notification->id.': '.$e->getMessage());
                 // Don't fail the notification creation if FCM fails
             }
         }

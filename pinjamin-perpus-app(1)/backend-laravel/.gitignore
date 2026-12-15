@@ -1,6 +1,11 @@
 *.log
 .DS_Store
 .env
+# Database dumps berisi kredensial & PII — jangan pernah di-commit
+/storage/backups/*.sql
+/storage/backups/*.zip
+/storage/backups/*.tar.gz
+*.sql.gz
 .env.backup
 .env.production
 .phpactor.json

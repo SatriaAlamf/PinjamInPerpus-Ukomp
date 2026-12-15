@@ -29,6 +29,7 @@ class BannerController extends Controller
         // Pagination or all
         if ($request->has('per_page')) {
             $banners = $query->paginate($request->per_page);
+
             return $this->paginatedResponse($banners);
         }
 
@@ -113,7 +114,7 @@ class BannerController extends Controller
     public function toggleActive(Banner $banner)
     {
         $banner->update([
-            'is_active' => !$banner->is_active,
+            'is_active' => ! $banner->is_active,
         ]);
 
         return $this->successResponse($banner, 'Status banner berhasil diperbarui');

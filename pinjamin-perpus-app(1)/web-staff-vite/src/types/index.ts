@@ -31,6 +31,11 @@ export interface Category {
   description: string
   icon?: string
   color?: string
+  /** Gambar mosaic kategori untuk Beranda aplikasi (diunggah di sini). */
+  cover_path?: string | null
+  cover_url?: string | null
+  /** Urutan tampil pada grid kategori Beranda. */
+  sort_order?: number
   bookCount?: number
   books_count?: number
   created_at?: string
@@ -43,6 +48,7 @@ export interface CategoryFormData {
   description: string
   icon?: string
   color?: string
+  sort_order?: number
 }
 
 export interface BookFormData {
@@ -63,27 +69,111 @@ export interface BookFormData {
 }
 
 // Member Types
+export interface MembershipType {
+  id: number
+  name: string
+  code: string
+  description?: string | null
+  max_books: number
+  loan_duration_days: number
+  max_renewals: number
+  renewal_duration_days: number
+  fine_per_day: number
+  is_active: boolean
+  members_count?: number
+  applications_count?: number
+  created_at?: string
+  updated_at?: string
+}
+
+export interface MembershipApplication {
+  id: number
+  user_id: number
+  membership_type_id: number
+  full_name: string
+  phone: string
+  address: string
+  identity_type: string
+  identity_number?: string | null
+  /** NIK 16 digit; hanya tersedia untuk pemegang izin / pemilik pengajuan. */
+  nik?: string | null
+  nik_masked?: string | null
+  date_of_birth?: string | null
+  gender?: string | null
+  province_name?: string | null
+  city_name?: string | null
+  district_name?: string | null
+  village_name?: string | null
+  postal_code?: string | null
+  identity_photo_path?: string | null
+  identity_photo_url?: string | null
+  status: 'pending' | 'under_review' | 'revision_required' | 'approved' | 'rejected'
+  rejection_reason?: string | null
+  revision_notes?: string | null
+  reviewed_by?: number | null
+  reviewed_at?: string | null
+  user?: UserIdentity
+  membership_type?: MembershipType
+  reviewer?: { id: number; name: string }
+  created_at?: string
+  updated_at?: string
+}
+
 export interface Member {
   id: number
+  user_id?: number
   name: string
   email: string
   phone: string
   address: string
   memberID?: string
   member_id?: string
-  nim_nip?: string
-  type?: MemberType
+  membership_type_id?: number
+  membership_type?: MembershipType
+  type?: MemberType | string
   member_type?: string
   status?: MemberStatus
   fines?: number
   total_fines?: number
   photo?: string
+  identity_card?: string
+  identity_card_url?: string | null
+  /** NIK 16 digit. Nullable untuk anggota lama. */
+  nik?: string | null
+  /** NIK tersamar; dipakai saat staff tidak berhak melihat NIK penuh. */
+  nik_masked?: string | null
+  identity_type?: string | null
+  identity_number?: string | null
+  date_of_birth?: string | null
+  gender?: string | null
+  province_code?: string | null
+  province_name?: string | null
+  city_code?: string | null
+  city_name?: string | null
+  district_code?: string | null
+  district_name?: string | null
+  village_code?: string | null
+  village_name?: string | null
+  postal_code?: string | null
+  identity_verified_at?: string | null
+  identity_verified_by?: number | null
+  identity_verification_method?: string | null
+  identity_checked_type?: string | null
+  membership_expires_at?: string | null
+  /** Jenis nomor institusi: NIS / NIM. Null untuk Umum. */
+  institutional_type?: 'NIS' | 'NIM' | 'NIP' | 'NIDN' | null
+  /** Nomor NIS/NIM. Null untuk Umum. */
+  institutional_number?: string | null
+  /** NISN 10 digit. Wajib untuk Siswa (D-NIK-4). */
+  nisn?: string | null
+  /** Nama sekolah / universitas. Wajib untuk Siswa dan Mahasiswa. */
+  institution_name?: string | null
   active_borrowings_count?: number
   created_at?: string
   createdAt?: string // backward compatibility
 }
 
-export type MemberType = 'Siswa' | 'Mahasiswa' | 'Umum' | 'Dosen'
+export type MemberType = 'Siswa' | 'Mahasiswa' | 'Umum'
 export type MemberStatus = 'active' | 'blocked'
 
 export interface MemberFormData {
@@ -94,7 +184,6 @@ export interface MemberFormData {
   type?: MemberType
   member_type?: string
   photo?: string
-  nim_nip?: string
 }
 
 // Borrowing/Transaction Types
@@ -117,6 +206,15 @@ export interface Borrowing {
   book?: Book
   member?: Member
   extensions?: ExtensionRequest[]
+  /** Eksemplar yang terikat pada pinjaman (arsitektur book copies). */
+  book_copy?: { id: number; copy_code: string } | null
+  book_copy_id?: number | null
+  /** Kode eksemplar yang diminta anggota saat mengajukan dari mobile. */
+  requested_copy_code?: string | null
+  /** Batch checkout saat peminjaman dibuat dalam satu aksi. */
+  loan_batch_id?: string | null
+  /** Kanal transaksi: web_staff (meja), mobile (anggota), system. */
+  source?: 'web_staff' | 'mobile' | 'system' | string | null
 }
 
 export type BorrowingStatus = 'active' | 'returned' | 'overdue' | 'borrowed'
@@ -130,11 +228,73 @@ export interface Staff {
   phone?: string
   photo?: string
   role?: string
+  role_id?: number | null
+  role_slug?: string | null
+  status?: string
+  must_change_password?: boolean
+  last_login_at?: string | null
+}
+
+export interface UserIdentity {
+  id: number
+  name: string
+  email: string
+  phone?: string
+  photo?: string
+  role: 'admin' | 'petugas' | 'member' | 'guest' | 'tester' | string
+  role_id?: number | null
+  role_slug?: string | null
+  status: 'active' | 'suspended' | 'blocked' | string
 }
 
 export interface AuthState {
   isAuthenticated: boolean
   staff: Staff | null
+  user?: UserIdentity | null
+}
+
+// RBAC Types
+export interface Permission {
+  id: number
+  slug: string
+  name: string
+  module: string
+  is_admin_only?: boolean
+}
+
+export interface Role {
+  id: number
+  slug: string
+  name: string
+  description?: string | null
+  is_system: boolean
+  is_admin: boolean
+  users_count?: number
+  permissions_count?: number
+  permissions?: Permission[]
+}
+
+export interface StaffAccess {
+  role: Pick<Role, 'id' | 'slug' | 'name'> & { is_admin?: boolean } | null
+  permissions: string[]
+  is_super_admin: boolean
+  must_change_password?: boolean
+  status?: string
+}
+
+export interface StaffMember {
+  id: number
+  name: string
+  email: string
+  phone?: string | null
+  photo?: string | null
+  role: Pick<Role, 'id' | 'slug' | 'name'> | null
+  status: 'active' | 'suspended' | string
+  last_login_at?: string | null
+  must_change_password: boolean
+  created_at?: string
+  created_by?: number | null
+  profile?: { nip_nik?: string | null; department?: string | null } | null
 }
 
 // Settings Types

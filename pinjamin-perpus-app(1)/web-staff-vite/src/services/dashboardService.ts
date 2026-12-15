@@ -6,7 +6,6 @@ export interface DashboardStats {
   active_borrowings: number
   overdue_borrowings: number
   pending_extensions: number
-  reported_reviews: number
   books_available: number
   new_members_this_month: number
 }
@@ -44,7 +43,6 @@ const dashboardService = {
         active_borrowings: data.statistics?.active_borrowings || 0,
         overdue_borrowings: data.pending_items?.overdue_books || 0,
         pending_extensions: data.pending_items?.pending_extensions || 0,
-        reported_reviews: 0,
         books_available: data.statistics?.total_books || 0,
         new_members_this_month: data.period_statistics?.new_members || 0
       }

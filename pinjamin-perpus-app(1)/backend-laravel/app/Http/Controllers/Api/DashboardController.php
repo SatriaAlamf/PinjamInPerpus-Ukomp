@@ -24,11 +24,11 @@ class DashboardController extends Controller
     public function index(Request $request)
     {
         // Date range for statistics
-        $startDate = $request->has('start_date') 
-            ? Carbon::parse($request->start_date) 
+        $startDate = $request->has('start_date')
+            ? Carbon::parse($request->start_date)
             : Carbon::now()->startOfMonth();
-        $endDate = $request->has('end_date') 
-            ? Carbon::parse($request->end_date) 
+        $endDate = $request->has('end_date')
+            ? Carbon::parse($request->end_date)
             : Carbon::now();
 
         // Basic counts
@@ -64,7 +64,7 @@ class DashboardController extends Controller
             'overdue_books' => Borrowing::where('status', 'overdue')
                 ->orWhere(function ($q) {
                     $q->where('status', 'active')
-                      ->where('due_date', '<', now());
+                        ->where('due_date', '<', now());
                 })
                 ->count(),
         ];
@@ -101,18 +101,18 @@ class DashboardController extends Controller
             DB::raw('DATE(borrow_date) as date'),
             DB::raw('count(*) as count')
         )
-        ->where('borrow_date', '>=', $startDate)
-        ->groupBy(DB::raw('DATE(borrow_date)'))
-        ->pluck('count', 'date');
+            ->where('borrow_date', '>=', $startDate)
+            ->groupBy(DB::raw('DATE(borrow_date)'))
+            ->pluck('count', 'date');
 
         $returned = Borrowing::select(
             DB::raw('DATE(return_date) as date'),
             DB::raw('count(*) as count')
         )
-        ->whereNotNull('return_date')
-        ->where('return_date', '>=', $startDate)
-        ->groupBy(DB::raw('DATE(return_date)'))
-        ->pluck('count', 'date');
+            ->whereNotNull('return_date')
+            ->where('return_date', '>=', $startDate)
+            ->groupBy(DB::raw('DATE(return_date)'))
+            ->pluck('count', 'date');
 
         // Fill in missing dates
         $chartData = [];

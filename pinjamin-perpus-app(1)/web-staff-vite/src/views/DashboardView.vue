@@ -1,16 +1,26 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+import { useAuthStore } from '@/stores/auth'
 import { StatsCard, BaseCard, BaseBadge, BaseButton } from '@/components/common'
 import { LineChart, BarChart, DoughnutChart } from '@/components/charts'
 import { BookOpen, Users, ArrowLeftRight, AlertTriangle, ClipboardCheck, Eye, RefreshCw } from 'lucide-vue-next'
 import { format } from 'date-fns'
 import { id } from 'date-fns/locale'
 import { dashboardService, borrowingService, extensionService } from '@/services'
+import copyService from '@/services/copyService'
+import confirmationService from '@/services/confirmationService'
 import type { DashboardStats, BorrowingTrend, CategoryDistribution } from '@/services/dashboardService'
 import type { Borrowing } from '@/types'
 
 const router = useRouter()
+const authStore = useAuthStore()
+
+// Widget yang butuh permission tambahan: jangan dipanggil kalau role tidak berhak,
+// supaya dashboard tidak memicu 403 untuk role seperti book_manager/moderator.
+const canViewBorrowings = computed(() => authStore.hasPermission('borrowings.view'))
+const canViewConfirmations = computed(() => authStore.hasPermission('confirmations.view'))
+const canViewCopies = computed(() => authStore.hasPermission('copies.view'))
 
 // State
 const loading = ref(true)
@@ -21,7 +31,6 @@ const stats = ref<DashboardStats>({
   active_borrowings: 0,
   overdue_borrowings: 0,
   pending_extensions: 0,
-  reported_reviews: 0,
   books_available: 0,
   new_members_this_month: 0
 })
@@ -29,28 +38,80 @@ const borrowingTrends = ref<BorrowingTrend[]>([])
 const categoryDistribution = ref<CategoryDistribution[]>([])
 const recentBorrowings = ref<Borrowing[]>([])
 const pendingCount = ref(0)
+const pendingByKind = ref({ borrowings: 0, returns: 0, extensions: 0 })
+const copyAttention = ref<{ pendingLabel: number; lost: number; maintenance: number } | null>(null)
+
+const totalPendingRequests = computed(
+  () => pendingByKind.value.borrowings + pendingByKind.value.returns + pendingByKind.value.extensions
+)
+
+const copyAttentionTotal = computed(() => {
+  if (!copyAttention.value) return 0
+  return copyAttention.value.pendingLabel + copyAttention.value.lost + copyAttention.value.maintenance
+})
+
+const loadOperationalWidgets = async () => {
+  const tasks: Promise<unknown>[] = []
+
+  if (canViewConfirmations.value) {
+    tasks.push(
+      confirmationService
+        .getCounts()
+        .then((response): void => {
+          pendingByKind.value = {
+            borrowings: response.data?.borrowings ?? 0,
+            returns: response.data?.returns ?? 0,
+            extensions: response.data?.extensions ?? 0,
+          }
+        })
+        .catch(() => {})
+    )
+  }
+
+  if (canViewCopies.value) {
+    tasks.push(
+      copyService
+        .getStatistics()
+        .then((response): void => {
+          const byStatus = response.data?.by_status
+          copyAttention.value = {
+            pendingLabel: byStatus?.pending_label ?? 0,
+            lost: byStatus?.lost ?? 0,
+            maintenance: byStatus?.maintenance ?? 0,
+          }
+        })
+        .catch(() => {})
+    )
+  }
+
+  await Promise.all(tasks)
+}
 
 // Fetch dashboard data
 const fetchDashboardData = async () => {
   loading.value = true
   error.value = null
-  
+
   try {
-    // Fetch all data in parallel
-    const [statsRes, trendsRes, categoryRes, recentRes, pendingRes] = await Promise.all([
+    const [statsRes, trendsRes, categoryRes] = await Promise.all([
       dashboardService.getStatistics(),
       dashboardService.getBorrowingTrends(7),
-      dashboardService.getCategoryDistribution(),
-      borrowingService.getRecentBorrowings(5),
-      extensionService.getPendingExtensions()
+      dashboardService.getCategoryDistribution()
     ])
-    
+
     if (statsRes.success) stats.value = statsRes.data
     if (trendsRes.success) borrowingTrends.value = trendsRes.data
     if (categoryRes.success) categoryDistribution.value = categoryRes.data
-    if (recentRes.success) recentBorrowings.value = recentRes.data
-    if (pendingRes.success) pendingCount.value = pendingRes.data.length
-    
+
+    // Endpoint ini butuh `borrowings.view` (termasuk /extensions/pending).
+    if (canViewBorrowings.value) {
+      const [recentRes, pendingRes] = await Promise.all([
+        borrowingService.getRecentBorrowings(5),
+        extensionService.getPendingExtensions()
+      ])
+      if (recentRes.success) recentBorrowings.value = recentRes.data
+      if (pendingRes.success) pendingCount.value = pendingRes.data.length
+    }
   } catch (err: any) {
     console.error('Dashboard fetch error:', err)
     error.value = 'Gagal memuat data dashboard'
@@ -61,6 +122,7 @@ const fetchDashboardData = async () => {
 
 onMounted(() => {
   fetchDashboardData()
+  void loadOperationalWidgets()
 })
 
 // Chart data
@@ -119,16 +181,16 @@ const formatCurrency = (value: number) => new Intl.NumberFormat('id-ID', { style
         <BaseButton variant="ghost" @click="fetchDashboardData" :disabled="loading">
           <RefreshCw class="w-4 h-4" :class="{ 'animate-spin': loading }" />
         </BaseButton>
-        <BaseButton variant="secondary" @click="router.push('/confirmations')">
+        <BaseButton v-if="canViewConfirmations" variant="secondary" @click="router.push('/circulation?tab=requests')">
           <ClipboardCheck class="w-4 h-4" />
-          Konfirmasi Pending
+          Pengajuan Menunggu
           <span v-if="pendingCount > 0" class="ml-1 px-1.5 py-0.5 text-xs rounded-full bg-red-500 text-white">
             {{ pendingCount }}
           </span>
         </BaseButton>
-        <BaseButton @click="router.push('/transactions')">
+        <BaseButton v-if="canViewBorrowings" @click="router.push('/circulation')">
           <ArrowLeftRight class="w-4 h-4" />
-          Transaksi
+          Sirkulasi
         </BaseButton>
       </div>
     </div>
@@ -175,6 +237,59 @@ const formatCurrency = (value: number) => new Intl.NumberFormat('id-ID', { style
       />
     </div>
 
+    <!-- Kartu operasional: antrean pengajuan & kondisi eksemplar -->
+    <div v-if="!loading" class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <button
+        v-if="canViewConfirmations"
+        type="button"
+        class="rounded-2xl border border-gray-200 bg-white p-4 text-left transition-colors hover:border-emerald-200 hover:bg-emerald-50/40"
+        @click="router.push('/circulation?tab=requests')"
+      >
+        <p class="flex items-center gap-2 text-sm font-medium text-gray-700">
+          <ClipboardCheck class="h-4 w-4 text-emerald-600" />
+          Antrean pengajuan
+        </p>
+        <p class="mt-1 text-2xl font-bold text-gray-900">{{ totalPendingRequests }}</p>
+        <p class="mt-1 text-xs text-gray-500">
+          {{ pendingByKind.borrowings }} pinjam · {{ pendingByKind.returns }} kembali ·
+          {{ pendingByKind.extensions }} perpanjang
+        </p>
+      </button>
+
+      <button
+        v-if="canViewCopies"
+        type="button"
+        class="rounded-2xl border border-gray-200 bg-white p-4 text-left transition-colors hover:border-amber-200 hover:bg-amber-50/40"
+        @click="router.push('/copies?attention=investigation')"
+      >
+        <p class="flex items-center gap-2 text-sm font-medium text-gray-700">
+          <AlertTriangle class="h-4 w-4 text-amber-600" />
+          Eksemplar perlu tindakan
+        </p>
+        <p class="mt-1 text-2xl font-bold text-gray-900">{{ copyAttentionTotal }}</p>
+        <p class="mt-1 text-xs text-gray-500">
+          {{ copyAttention?.pendingLabel ?? 0 }} belum berlabel ·
+          {{ copyAttention?.lost ?? 0 }} hilang · {{ copyAttention?.maintenance ?? 0 }} pemeliharaan
+        </p>
+      </button>
+
+      <button
+        v-if="canViewCopies"
+        type="button"
+        class="rounded-2xl border border-gray-200 bg-white p-4 text-left transition-colors hover:border-emerald-200 hover:bg-emerald-50/40"
+        @click="router.push('/copies')"
+      >
+        <p class="flex items-center gap-2 text-sm font-medium text-gray-700">
+          <BookOpen class="h-4 w-4 text-emerald-600" />
+          Manajemen Eksemplar
+        </p>
+        <p class="mt-1 text-sm text-gray-600">
+          Periksa kelayakan sebelum stok dihitung dari eksemplar.
+        </p>
+        <p class="mt-2 text-xs font-medium text-emerald-700">Buka konsol →</p>
+      </button>
+    </div>
+
     <!-- Charts Row -->
     <div v-if="!loading" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
       <!-- Trend Chart -->
@@ -205,7 +320,7 @@ const formatCurrency = (value: number) => new Intl.NumberFormat('id-ID', { style
     </div>
 
     <!-- Recent Activity -->
-    <div v-if="!loading" class="grid grid-cols-1 gap-6">
+    <div v-if="!loading && canViewBorrowings" class="grid grid-cols-1 gap-6">
       <BaseCard title="Aktivitas Terbaru" :no-padding="true">
         <div class="overflow-x-auto">
           <table class="min-w-full divide-y divide-gray-200">
@@ -248,7 +363,7 @@ const formatCurrency = (value: number) => new Intl.NumberFormat('id-ID', { style
         </div>
         <template #footer>
           <div class="flex justify-end">
-            <BaseButton variant="ghost" size="sm" @click="router.push('/transactions')">
+            <BaseButton variant="ghost" size="sm" @click="router.push('/circulation?tab=history')">
               <Eye class="w-4 h-4" />
               Lihat Semua
             </BaseButton>

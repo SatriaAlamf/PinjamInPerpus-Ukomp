@@ -47,6 +47,14 @@ class FineCase extends Model
         return $this->belongsTo(Borrowing::class);
     }
 
+    /**
+     * Eksemplar yang menyebabkan denda (null untuk denda lama).
+     */
+    public function bookCopy()
+    {
+        return $this->belongsTo(BookCopy::class, 'book_copy_id');
+    }
+
     public function createdByUser()
     {
         return $this->belongsTo(User::class, 'created_by_user_id');
@@ -64,7 +72,11 @@ class FineCase extends Model
 
     public function recalculateAmounts(): void
     {
-        $subtotal = (int) $this->charges()->sum('amount');
+        // Kasus denda lama/manual bisa dibuat tanpa baris `charges`. Jangan
+        // menimpa subtotal yang sah menjadi 0 (denda jadi "unpaid" padahal
+        // tagihannya masih ada). Bila charges tersedia, jumlahnya yang menang.
+        $chargesSubtotal = (int) $this->charges()->sum('amount');
+        $subtotal = $chargesSubtotal > 0 ? $chargesSubtotal : (int) $this->subtotal_amount;
         $paid = (int) $this->transactions()->where('status', 'paid')->sum('paid_amount');
         $outstanding = max($subtotal - $paid, 0);
 

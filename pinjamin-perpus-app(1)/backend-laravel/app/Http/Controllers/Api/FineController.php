@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\FineCase;
 use App\Models\FineTransaction;
 use App\Models\Member;
+use App\Services\Audit\AuditLogger;
 use App\Services\Fines\FineManagementService;
 use App\Services\Fines\MidtransService;
 use App\Traits\ApiResponse;
@@ -19,8 +20,8 @@ class FineController extends Controller
     public function __construct(
         private readonly FineManagementService $fineManagement,
         private readonly MidtransService $midtransService,
-    ) {
-    }
+        private readonly AuditLogger $auditLogger,
+    ) {}
 
     public function index(Request $request)
     {
@@ -57,9 +58,41 @@ class FineController extends Controller
 
         $query->orderByDesc('created_at');
 
+        // Agregat dihitung atas SELURUH hasil filter, bukan hanya halaman
+        // ini. Versi lama menjumlahkan 15 baris di frontend sehingga kartu
+        // "Total Denda" salah begitu data lebih dari satu halaman.
+        $stats = (clone $query)
+            ->reorder()
+            ->selectRaw('COALESCE(SUM(outstanding_amount), 0) as total_outstanding')
+            ->selectRaw('COALESCE(SUM(subtotal_amount), 0) as total_issued')
+            ->selectRaw("COALESCE(SUM(CASE WHEN status IN ('unpaid','pending','partially_paid') THEN 1 ELSE 0 END), 0) as unpaid_count")
+            ->first();
+
         $fines = $query->paginate((int) $request->get('per_page', 15));
 
-        return $this->paginatedResponse($fines);
+        return $this->paginatedResponse($fines, 'Success', [
+            'total_outstanding' => (int) ($stats->total_outstanding ?? 0),
+            'total_issued' => (int) ($stats->total_issued ?? 0),
+            'unpaid_count' => (int) ($stats->unpaid_count ?? 0),
+        ]);
+    }
+
+    /**
+     * Picu rekonsiliasi dari web staff.
+     *
+     * Berguna ketika webhook tidak bisa menjangkau server (localhost) dan
+     * staff ingin status denda langsung akurat tanpa menunggu job terjadwal.
+     */
+    public function syncGateway()
+    {
+        $result = $this->fineManagement->reconcileGatewayTransactions(50);
+
+        return $this->successResponse($result, sprintf(
+            'Sinkronisasi selesai: %d kedaluwarsa, %d diperiksa, %d diperbarui',
+            $result['expired'],
+            $result['checked'],
+            $result['updated'],
+        ));
     }
 
     public function show(FineCase $fineCase)
@@ -156,6 +189,15 @@ class FineController extends Controller
 
         $fineCase->loadMissing(['member', 'charges']);
 
+        // Satu tagihan = satu tautan bayar aktif. Tanpa guard ini, menekan
+        // tombol Midtrans dua kali membuat dua order Snap; bila dua-duanya
+        // di-settle, paid_amount melebihi subtotal dan kelebihan bayar tidak
+        // tercatat sebagai refund.
+        $activePayment = $this->fineManagement->activeGatewayPayment($fineCase);
+        if ($activePayment !== null) {
+            return $this->existingGatewayResponse($fineCase, $activePayment);
+        }
+
         $snap = $this->midtransService->createSnapTransaction($fineCase);
         $transaction = $this->midtransService->storePendingTransaction($fineCase, $snap, $request->get('notes'));
 
@@ -166,11 +208,97 @@ class FineController extends Controller
             'transaction_id' => $transaction->id,
             'payment_code' => $transaction->payment_code,
             'order_id' => $snap['order_id'],
-            'snap_token' => $snap['token'],
+            'token' => $snap['token'],
             'redirect_url' => $snap['redirect_url'],
+            // Nama lama dipertahankan agar klien yang belum diperbarui tidak pecah.
+            'invoice_url' => $snap['redirect_url'],
             'expires_at' => $snap['expires_at'],
-            'client_key' => config('services.midtrans.client_key'),
-        ], 'Transaksi payment gateway berhasil dibuat');
+        ], 'Transaksi Midtrans berhasil dibuat');
+    }
+
+    /**
+     * Respons ketika tagihan masih punya transaksi gateway aktif.
+     * Klien menerima tautan yang sama (bukan order baru) agar tidak dobel bayar.
+     */
+    private function existingGatewayResponse(FineCase $fineCase, FineTransaction $transaction)
+    {
+        if ((int) $transaction->requested_amount !== (int) $fineCase->outstanding_amount) {
+            return $this->errorResponse(
+                'Masih ada transaksi pembayaran aktif dengan nominal berbeda. Selesaikan atau tunggu transaksi itu kedaluwarsa sebelum membuat yang baru.',
+                409,
+                [
+                    'active_order_id' => $transaction->gateway_order_id,
+                    'active_amount' => (int) $transaction->requested_amount,
+                    'outstanding_amount' => (int) $fineCase->outstanding_amount,
+                    'expires_at' => $transaction->expires_at,
+                ]
+            );
+        }
+
+        $snap = $this->midtransService->reuseSnapTransaction($transaction);
+
+        return $this->successResponse([
+            'fine_case_id' => $fineCase->id,
+            'transaction_id' => $transaction->id,
+            'payment_code' => $transaction->payment_code,
+            'order_id' => $snap['order_id'],
+            'token' => $snap['token'],
+            'redirect_url' => $snap['redirect_url'],
+            'invoice_url' => $snap['redirect_url'],
+            'expires_at' => $snap['expires_at'],
+            'reused' => true,
+        ], 'Transaksi pembayaran sebelumnya masih aktif — tautan yang sama dipakai ulang');
+    }
+
+    /**
+     * Batalkan pembayaran manual yang salah input.
+     *
+     * Tidak ada penghapusan baris: status berubah menjadi `cancelled`, sisa
+     * denda kembali, dan aksi dicatat di transaction_audit_logs.
+     */
+    public function voidManualPayment(Request $request, FineCase $fineCase, FineTransaction $fineTransaction)
+    {
+        $payload = $request->validate([
+            'reason' => 'required|string|min:3|max:255',
+        ]);
+
+        if ((int) $fineTransaction->fine_case_id !== (int) $fineCase->id) {
+            return $this->notFoundResponse('Transaksi tidak ditemukan pada kasus denda ini');
+        }
+
+        $before = [
+            'status' => $fineTransaction->status,
+            'paid_amount' => (int) $fineTransaction->paid_amount,
+            'outstanding_amount' => (int) $fineCase->outstanding_amount,
+            'fine_status' => $fineCase->status,
+        ];
+
+        $transaction = $this->fineManagement->voidManualPayment(
+            $fineCase,
+            $fineTransaction,
+            $payload['reason'],
+            $request->user()?->id,
+        );
+
+        $fineCase->refresh();
+
+        $this->auditLogger->log(
+            action: 'fine.payment_voided',
+            subject: $transaction,
+            before: $before,
+            after: [
+                'status' => $transaction->status,
+                'void_reason' => $transaction->void_reason,
+                'outstanding_amount' => (int) $fineCase->outstanding_amount,
+                'fine_status' => $fineCase->status,
+            ],
+            notes: $payload['reason'],
+        );
+
+        return $this->successResponse([
+            'transaction' => $transaction,
+            'fine_case' => $fineCase->fresh(['charges', 'transactions']),
+        ], 'Pembayaran berhasil dibatalkan');
     }
 
     public function invoice(FineTransaction $fineTransaction)
@@ -183,7 +311,7 @@ class FineController extends Controller
         ]);
 
         return $this->successResponse([
-            'invoice_number' => 'INV-' . $fineTransaction->payment_code,
+            'invoice_number' => 'INV-'.$fineTransaction->payment_code,
             'issued_at' => $fineTransaction->created_at,
             'payment' => $fineTransaction,
             'fine_case' => $fineTransaction->fineCase,

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\DeviceToken;
 use App\Models\Member;
 use App\Models\NotificationPreference;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -16,7 +17,7 @@ class NotificationPreferencesTest extends TestCase
     {
         $member = $this->createMember();
 
-        $response = $this->actingAs($member, 'sanctum')
+        $response = $this->actingAs($member->user, 'sanctum')
             ->getJson('/api/member/notification-preferences');
 
         $response->assertOk()
@@ -53,7 +54,7 @@ class NotificationPreferencesTest extends TestCase
             'time_zone' => 'Asia/Jakarta',
         ];
 
-        $response = $this->actingAs($member, 'sanctum')
+        $response = $this->actingAs($member->user, 'sanctum')
             ->putJson('/api/member/notification-preferences', $payload);
 
         $response->assertOk()
@@ -78,7 +79,7 @@ class NotificationPreferencesTest extends TestCase
         $member = $this->createMember();
         $token = 'test_fcm_token_12345';
 
-        $registerResponse = $this->actingAs($member, 'sanctum')
+        $registerResponse = $this->actingAs($member->user, 'sanctum')
             ->postJson('/api/member/device-tokens', [
                 'token' => $token,
                 'platform' => 'android',
@@ -96,7 +97,7 @@ class NotificationPreferencesTest extends TestCase
             'is_active' => 1,
         ]);
 
-        $removeResponse = $this->actingAs($member, 'sanctum')
+        $removeResponse = $this->actingAs($member->user, 'sanctum')
             ->deleteJson('/api/member/device-tokens', [
                 'token' => $token,
             ]);
@@ -116,7 +117,7 @@ class NotificationPreferencesTest extends TestCase
         $member = $this->createMember();
         $token = 'legacy_fcm_sync_token';
 
-        $response = $this->actingAs($member, 'sanctum')
+        $response = $this->actingAs($member->user, 'sanctum')
             ->postJson('/api/member/fcm-token', [
                 'fcm_token' => $token,
                 'device_type' => 'android',
@@ -140,7 +141,7 @@ class NotificationPreferencesTest extends TestCase
             'is_active' => 1,
         ]);
 
-        $this->actingAs($member, 'sanctum')->deleteJson('/api/member/fcm-token')
+        $this->actingAs($member->user, 'sanctum')->deleteJson('/api/member/fcm-token')
             ->assertOk()
             ->assertJsonPath('success', true);
 
@@ -154,12 +155,22 @@ class NotificationPreferencesTest extends TestCase
 
     private function createMember(): Member
     {
+        $email = 'member'.random_int(1000, 9999).'@example.com';
+        $user = User::create([
+            'name' => 'Test Member',
+            'email' => $email,
+            'password' => bcrypt('password123'),
+            'role' => 'member',
+            'status' => 'active',
+        ]);
+
         return Member::create([
-            'member_id' => 'M' . str_pad((string) random_int(100, 999), 3, '0', STR_PAD_LEFT),
+            'user_id' => $user->id,
+            'member_id' => 'M'.str_pad((string) random_int(100, 999), 3, '0', STR_PAD_LEFT),
             'account_type' => 'member',
             'name' => 'Test Member',
-            'email' => 'member' . random_int(1000, 9999) . '@example.com',
-            'password' => bcrypt('password123'),
+            'email' => $email,
+            'password' => $user->password,
             'status' => 'active',
             'type' => 'Mahasiswa',
             'fines' => 0,

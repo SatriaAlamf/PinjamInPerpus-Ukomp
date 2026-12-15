@@ -17,8 +17,7 @@ class FineController extends Controller
     public function __construct(
         private readonly MidtransService $midtransService,
         private readonly FineManagementService $fineManagement,
-    ) {
-    }
+    ) {}
 
     public function index(Request $request)
     {
@@ -29,7 +28,13 @@ class FineController extends Controller
             Log::warning('Fine sync fallback failed on mobile index', ['error' => $e->getMessage()]);
         }
 
-        $query = FineCase::with(['charges', 'transactions', 'borrowing:id,book_id,status,borrow_date,due_date,return_date', 'borrowing.book:id,title,author,cover'])
+        $query = FineCase::with([
+            'charges',
+            'transactions',
+            'transactions.processedByUser:id,name',
+            'borrowing:id,book_id,status,borrow_date,due_date,return_date',
+            'borrowing.book:id,title,author,cover',
+        ])
             ->where('member_id', $member->id)
             ->orderByDesc('created_at');
 
@@ -57,6 +62,7 @@ class FineController extends Controller
         $fineCase->load([
             'charges',
             'transactions',
+            'transactions.processedByUser:id,name',
             'borrowing:id,book_id,borrow_date,due_date,return_date,status,book_condition',
             'borrowing.book:id,title,author,cover,isbn',
         ]);
@@ -76,6 +82,30 @@ class FineController extends Controller
 
         $fineCase->loadMissing(['member', 'charges']);
 
+        // Satu tagihan = satu tautan bayar aktif (anti dobel bayar).
+        $activePayment = $this->fineManagement->activeGatewayPayment($fineCase);
+        if ($activePayment !== null) {
+            if ((int) $activePayment->requested_amount !== (int) $fineCase->outstanding_amount) {
+                return $this->errorResponse(
+                    'Masih ada transaksi pembayaran aktif dengan nominal berbeda. Selesaikan atau tunggu transaksi itu kedaluwarsa.',
+                    409,
+                );
+            }
+
+            $activeSnap = $this->midtransService->reuseSnapTransaction($activePayment);
+
+            return $this->successResponse([
+                'transaction_id' => $activePayment->id,
+                'payment_code' => $activePayment->payment_code,
+                'order_id' => $activeSnap['order_id'],
+                'token' => $activeSnap['token'],
+                'redirect_url' => $activeSnap['redirect_url'],
+                'invoice_url' => $activeSnap['redirect_url'],
+                'expires_at' => $activeSnap['expires_at'],
+                'reused' => true,
+            ], 'Transaksi pembayaran sebelumnya masih aktif — tautan yang sama dipakai ulang');
+        }
+
         $snap = $this->midtransService->createSnapTransaction($fineCase);
         $transaction = $this->midtransService->storePendingTransaction($fineCase, $snap, 'Payment initiated by mobile member');
 
@@ -85,10 +115,11 @@ class FineController extends Controller
             'transaction_id' => $transaction->id,
             'payment_code' => $transaction->payment_code,
             'order_id' => $snap['order_id'],
-            'snap_token' => $snap['token'],
+            'token' => $snap['token'],
             'redirect_url' => $snap['redirect_url'],
+            // Alias lama: aplikasi mobile membaca invoice_url sebagai tautan Snap.
+            'invoice_url' => $snap['redirect_url'],
             'expires_at' => $snap['expires_at'],
-            'client_key' => config('services.midtrans.client_key'),
-        ], 'Transaksi pembayaran berhasil dibuat');
+        ], 'Transaksi Midtrans berhasil dibuat');
     }
 }

@@ -49,6 +49,69 @@ interface ApiService {
         @Body body: MembershipRequest
     ): Response<ApiResponse<MembershipRequestResponse>>
 
+    @GET("member/membership-types")
+    suspend fun getMembershipTypes(): Response<ApiResponse<List<MembershipTypeItem>>>
+
+    /** Status pengajuan keanggotaan milik akun yang login. */
+    @GET("member/application-status")
+    suspend fun getMembershipStatus(): Response<ApiResponse<MembershipApplicationStatus>>
+
+    // ==================== CENTRAL AUTH (MOBILE) ====================
+
+    /**
+     * Register new central user
+     * POST /api/member/register
+     */
+    @POST("member/register")
+    suspend fun registerUser(
+        @Body body: RegisterUserRequest
+    ): Response<ApiResponse<Nothing>>
+
+    /**
+     * Verify email via 6-digit OTP
+     * POST /api/member/verify-email
+     */
+    @POST("member/verify-email")
+    suspend fun verifyEmail(
+        @Body body: VerifyEmailRequest
+    ): Response<ApiResponse<LoginResponse>>
+
+    /**
+     * Resend email verification OTP
+     * POST /api/member/resend-verification
+     */
+    @POST("member/resend-verification")
+    suspend fun resendVerificationOtp(
+        @Body body: ResendOtpRequest
+    ): Response<ApiResponse<Nothing>>
+
+    /**
+     * Request OTP for password reset
+     * POST /api/member/forgot-password
+     */
+    @POST("member/forgot-password")
+    suspend fun forgotPassword(
+        @Body body: ForgotPasswordRequest
+    ): Response<ApiResponse<Nothing>>
+
+    /**
+     * Verify password reset OTP to receive reset_token
+     * POST /api/member/verify-reset-otp
+     */
+    @POST("member/verify-reset-otp")
+    suspend fun verifyResetOtp(
+        @Body body: VerifyResetOtpRequest
+    ): Response<ApiResponse<VerifyResetOtpResponse>>
+
+    /**
+     * Submit new password with reset token
+     * POST /api/member/reset-password
+     */
+    @POST("member/reset-password")
+    suspend fun resetPassword(
+        @Body body: ResetPasswordRequest
+    ): Response<ApiResponse<Nothing>>
+
     // ==================== CATALOG (PUBLIC) ====================
 
     /**
@@ -82,6 +145,13 @@ interface ApiService {
         @Query("q") query: String,
         @Query("category_id") categoryId: Int? = null,
         @Query("available") available: Boolean? = null,
+        @Query("language") language: String? = null,
+        @Query("year_from") yearFrom: Int? = null,
+        @Query("year_to") yearTo: Int? = null,
+        @Query("pages_min") pagesMin: Int? = null,
+        @Query("pages_max") pagesMax: Int? = null,
+        @Query("author") author: String? = null,
+        @Query("publisher") publisher: String? = null,
         @Query("sort_by") sortBy: String? = null,
         @Query("sort_order") sortOrder: String? = null,
         @Query("per_page") perPage: Int? = null,
@@ -89,27 +159,13 @@ interface ApiService {
     ): Response<PaginatedResponse<BookResponse>>
 
     /**
-     * Get book detail with reviews summary
+     * Get book detail
      * GET /api/mobile/catalog/books/{id}
      */
     @GET("mobile/catalog/books/{id}")
     suspend fun getBookDetail(
         @Path("id") bookId: Int
     ): Response<ApiResponse<BookDetailResponse>>
-
-    /**
-     * Get all reviews for a book (paginated)
-     * GET /api/mobile/catalog/books/{id}/reviews
-     */
-    @GET("mobile/catalog/books/{id}/reviews")
-    suspend fun getBookReviews(
-        @Path("id") bookId: Int,
-        @Query("rating") rating: Int? = null,
-        @Query("sort_by") sortBy: String? = null,
-        @Query("sort_order") sortOrder: String? = null,
-        @Query("per_page") perPage: Int? = null,
-        @Query("page") page: Int? = null
-    ): Response<PaginatedResponse<ReviewResponse>>
 
     /**
      * Get popular books
@@ -128,6 +184,27 @@ interface ApiService {
     suspend fun getNewArrivals(
         @Query("limit") limit: Int? = null
     ): Response<ApiResponse<List<BookResponse>>>
+
+    /**
+     * Seluruh katalog dengan paginasi — galeri "Jelajahi Buku Lainnya".
+     * GET /api/mobile/catalog/books
+     */
+    @GET("mobile/catalog/books")
+    suspend fun getAllBooks(
+        @Query("category_id") categoryId: Int? = null,
+        @Query("available") available: Boolean? = null,
+        @Query("language") language: String? = null,
+        @Query("year_from") yearFrom: Int? = null,
+        @Query("year_to") yearTo: Int? = null,
+        @Query("pages_min") pagesMin: Int? = null,
+        @Query("pages_max") pagesMax: Int? = null,
+        @Query("author") author: String? = null,
+        @Query("publisher") publisher: String? = null,
+        @Query("sort_by") sortBy: String? = null,
+        @Query("sort_order") sortOrder: String? = null,
+        @Query("per_page") perPage: Int? = null,
+        @Query("page") page: Int? = null
+    ): Response<PaginatedResponse<BookResponse>>
 
     /**
      * Find book by QR code
@@ -149,95 +226,81 @@ interface ApiService {
         @Query("limit") limit: Int? = null
     ): Response<ApiResponse<List<BookResponse>>>
 
-    // ==================== REVIEWS (AUTH REQUIRED) ====================
+
+    // ==================== RATINGS (SPLIT, P0) ====================
+    // ANTICIPATED endpoints — server not yet implemented. Paths to be reconciled with backend.
 
     /**
-     * Submit a new review
-     * POST /api/mobile/reviews
+     * Get rating summary + own rating for a book
+     * GET /api/mobile/catalog/books/{id}/ratings
      */
-    @POST("mobile/reviews")
-    suspend fun submitReview(
-        @Body body: ReviewRequest
-    ): Response<ApiResponse<ReviewResponse>>
-
-    /**
-     * Update existing review
-     * PUT /api/mobile/reviews/{id}
-     */
-    @PUT("mobile/reviews/{id}")
-    suspend fun updateReview(
-        @Path("id") reviewId: Int,
-        @Body body: ReviewUpdateRequest
-    ): Response<ApiResponse<ReviewResponse>>
-
-    /**
-     * Delete a review
-     * DELETE /api/mobile/reviews/{id}
-     */
-    @DELETE("mobile/reviews/{id}")
-    suspend fun deleteReview(
-        @Path("id") reviewId: Int
-    ): Response<ApiResponse<Nothing>>
-
-    /**
-     * Report a review
-     * POST /api/mobile/reviews/{id}/report
-     */
-    @POST("mobile/reviews/{id}/report")
-    suspend fun reportReview(
-        @Path("id") reviewId: Int,
-        @Body body: ReportReviewRequest
-    ): Response<ApiResponse<ReviewResponse>>
-
-    /**
-     * Get member's own review for a book
-     * GET /api/mobile/reviews/book/{id}/my-review
-     */
-    @GET("mobile/reviews/book/{id}/my-review")
-    suspend fun getMyReview(
+    @GET("mobile/catalog/books/{id}/ratings")
+    suspend fun getBookRatings(
         @Path("id") bookId: Int
-    ): Response<ApiResponse<MyReviewResponse>>
-
-    // ==================== REVIEW LIKES (AUTH REQUIRED) ====================
+    ): Response<ApiResponse<BookRatingsResponse>>
 
     /**
-     * Toggle like on a review
-     * POST /api/mobile/reviews/{id}/like
+     * Save or update member's own rating for a book
+     * PUT /api/mobile/ratings/{book}
      */
-    @POST("mobile/reviews/{id}/like")
-    suspend fun toggleReviewLike(
-        @Path("id") reviewId: Int
-    ): Response<ApiResponse<LikeToggleResponse>>
-
-    // ==================== REVIEW REPLIES (AUTH REQUIRED) ====================
-
-    /**
-     * Get replies for a review
-     * GET /api/mobile/reviews/{id}/replies
-     */
-    @GET("mobile/reviews/{id}/replies")
-    suspend fun getReviewReplies(
-        @Path("id") reviewId: Int
-    ): Response<ApiResponse<List<ReviewReplyResponse>>>
+    @PUT("mobile/ratings/{book}")
+    suspend fun saveRating(
+        @Path("book") bookId: Int,
+        @Body body: SaveRatingRequest
+    ): Response<ApiResponse<BookRatingResponse>>
 
     /**
-     * Submit reply to a review
-     * POST /api/mobile/reviews/{id}/replies
+     * Remove member's own rating for a book
+     * DELETE /api/mobile/ratings/{book}
      */
-    @POST("mobile/reviews/{id}/replies")
-    suspend fun submitReviewReply(
-        @Path("id") reviewId: Int,
-        @Body body: ReviewReplyRequest
-    ): Response<ApiResponse<ReviewReplyResponse>>
-
-    /**
-     * Delete own reply
-     * DELETE /api/mobile/reviews/replies/{id}
-     */
-    @DELETE("mobile/reviews/replies/{id}")
-    suspend fun deleteReviewReply(
-        @Path("id") replyId: Int
+    @DELETE("mobile/ratings/{book}")
+    suspend fun deleteRating(
+        @Path("book") bookId: Int
     ): Response<ApiResponse<Nothing>>
+
+    // ==================== COMMENTS (SPLIT, P0) ====================
+    // ANTICIPATED endpoints — server not yet implemented. Paths to be reconciled with backend.
+
+    /**
+     * List comments for a book
+     * GET /api/mobile/catalog/books/{id}/comments
+     */
+    @GET("mobile/catalog/books/{id}/comments")
+    suspend fun getBookComments(
+        @Path("id") bookId: Int,
+        @Query("per_page") perPage: Int? = null,
+        @Query("page") page: Int? = null
+    ): Response<PaginatedResponse<CommentResponse>>
+
+    /**
+     * Create a comment on a book
+     * POST /api/mobile/catalog/books/{id}/comments
+     */
+    @POST("mobile/catalog/books/{id}/comments")
+    suspend fun createComment(
+        @Path("id") bookId: Int,
+        @Body body: CreateCommentRequest
+    ): Response<ApiResponse<CommentResponse>>
+
+    /**
+     * Update own comment
+     * PATCH /api/mobile/comments/{id}
+     */
+    @PATCH("mobile/comments/{id}")
+    suspend fun updateComment(
+        @Path("id") commentId: Int,
+        @Body body: UpdateCommentRequest
+    ): Response<ApiResponse<CommentResponse>>
+
+    /**
+     * Delete own comment
+     * DELETE /api/mobile/comments/{id}
+     */
+    @DELETE("mobile/comments/{id}")
+    suspend fun deleteComment(
+        @Path("id") commentId: Int
+    ): Response<ApiResponse<Nothing>>
+
 
     // ==================== FAVORITES (AUTH REQUIRED) ====================
 
@@ -367,6 +430,24 @@ interface ApiService {
     ): Response<ApiResponse<BorrowingResponse>>
 
     /**
+     * Cek kelayakan eksemplar (read-only)
+     * POST /api/mobile/copies/eligibility
+     */
+    @POST("mobile/copies/eligibility")
+    suspend fun checkCopyEligibility(
+        @Body body: CopyEligibilityRequest
+    ): Response<ApiResponse<CopyEligibilityResponse>>
+
+    /**
+     * Batalkan permintaan peminjaman yang masih pending
+     * POST /api/mobile/borrowings/{id}/cancel
+     */
+    @POST("mobile/borrowings/{id}/cancel")
+    suspend fun cancelBorrowRequest(
+        @Path("id") borrowingId: Int
+    ): Response<ApiResponse<BorrowingResponse>>
+
+    /**
      * Request to borrow a book
      * POST /api/mobile/borrowings/request
      */
@@ -444,6 +525,7 @@ interface ApiService {
     suspend fun getNotifications(
         @Query("is_read") isRead: Boolean? = null,
         @Query("type") type: String? = null,
+        @Query("category") category: String? = null,
         @Query("per_page") perPage: Int? = null,
         @Query("page") page: Int? = null
     ): Response<PaginatedResponse<NotificationResponse>>
@@ -469,7 +551,9 @@ interface ApiService {
      * POST /api/mobile/notifications/read-all
      */
     @POST("mobile/notifications/read-all")
-    suspend fun markAllNotificationsAsRead(): Response<ApiResponse<Nothing>>
+    suspend fun markAllNotificationsAsRead(
+        @Query("category") category: String? = null
+    ): Response<ApiResponse<Nothing>>
 
     /**
      * Delete a notification
@@ -538,4 +622,316 @@ interface ApiService {
     suspend fun removeDeviceToken(
         @Body body: Map<String, String>
     ): Response<ApiResponse<Nothing>>
+
+    // ==================== SOCIAL (PHASE 1) ====================
+
+    @GET("mobile/social/profile/me")
+    suspend fun getSocialProfile(): Response<ApiResponse<SocialProfileResponse>>
+
+    @PUT("mobile/social/profile")
+    suspend fun updateSocialProfile(
+        @Body body: SocialUpdateProfileRequest
+    ): Response<ApiResponse<SocialProfileResponse>>
+
+    @PUT("mobile/social/profile/username")
+    suspend fun changeSocialUsername(
+        @Body body: SocialChangeUsernameRequest
+    ): Response<ApiResponse<SocialUsernameResponse>>
+
+    @POST("mobile/social/profile/avatar")
+    suspend fun uploadSocialAvatar(
+        @Body body: SocialAvatarRequest
+    ): Response<ApiResponse<Map<String, String>>>
+
+    @GET("mobile/social/profiles/{username}")
+    suspend fun getPublicProfile(
+        @Path("username") username: String
+    ): Response<ApiResponse<SocialProfileResponse>>
+
+    @GET("mobile/social/search/users")
+    suspend fun searchSocialUsers(
+        @Query("q") query: String,
+        @Query("page") page: Int? = null,
+        @Query("per_page") perPage: Int? = null
+    ): Response<SocialPaginatedResponse<SocialUserSummaryResponse>>
+
+    @GET("mobile/social/profiles/{username}/relationship")
+    suspend fun getSocialRelationship(
+        @Path("username") username: String
+    ): Response<ApiResponse<SocialRelationshipResponse>>
+
+    @POST("mobile/social/profiles/{username}/follow")
+    suspend fun followProfile(
+        @Path("username") username: String
+    ): Response<ApiResponse<SocialFollowResultResponse>>
+
+    @DELETE("mobile/social/profiles/{username}/follow")
+    suspend fun unfollowProfile(
+        @Path("username") username: String
+    ): Response<ApiResponse<SocialFollowResultResponse>>
+
+    @GET("mobile/social/profiles/{username}/followers")
+    suspend fun getSocialFollowers(
+        @Path("username") username: String,
+        @Query("q") query: String? = null,
+        @Query("page") page: Int? = null,
+        @Query("per_page") perPage: Int? = null
+    ): Response<SocialPaginatedResponse<SocialUserSummaryResponse>>
+
+    @GET("mobile/social/profiles/{username}/following")
+    suspend fun getSocialFollowing(
+        @Path("username") username: String,
+        @Query("q") query: String? = null,
+        @Query("mutual") mutual: Int? = null,
+        @Query("not_following_back") notFollowingBack: Int? = null,
+        @Query("page") page: Int? = null,
+        @Query("per_page") perPage: Int? = null
+    ): Response<SocialPaginatedResponse<SocialUserSummaryResponse>>
+
+    @DELETE("mobile/social/profiles/me/followers/{user}")
+    suspend fun removeSocialFollower(
+        @Path("user") userId: Int
+    ): Response<ApiResponse<Nothing>>
+
+    @GET("mobile/social/follow-requests")
+    suspend fun getSocialFollowRequests(
+        @Query("page") page: Int? = null
+    ): Response<SocialPaginatedResponse<SocialUserSummaryResponse>>
+
+    @POST("mobile/social/follow-requests/{id}/accept")
+    suspend fun acceptSocialFollowRequest(
+        @Path("id") requestId: Int
+    ): Response<ApiResponse<Nothing>>
+
+    @POST("mobile/social/follow-requests/{id}/reject")
+    suspend fun rejectSocialFollowRequest(
+        @Path("id") requestId: Int
+    ): Response<ApiResponse<Nothing>>
+
+    @DELETE("mobile/social/follow-requests/{id}")
+    suspend fun cancelSocialFollowRequest(
+        @Path("id") requestId: Int
+    ): Response<ApiResponse<Nothing>>
+
+    @GET("mobile/social/privacy")
+    suspend fun getSocialPrivacy(): Response<ApiResponse<SocialPrivacyResponse>>
+
+    @PUT("mobile/social/privacy")
+    suspend fun updateSocialPrivacy(
+        @Body body: SocialUpdatePrivacyRequest
+    ): Response<ApiResponse<SocialPrivacyResponse>>
+
+    @GET("mobile/social/blocks")
+    suspend fun getSocialBlocks(
+        @Query("page") page: Int? = null
+    ): Response<SocialPaginatedResponse<SocialUserSummaryResponse>>
+
+    @POST("mobile/social/blocks")
+    suspend fun blockUser(
+        @Body body: SocialUserTargetRequest
+    ): Response<ApiResponse<Nothing>>
+
+    @DELETE("mobile/social/blocks/{user}")
+    suspend fun unblockUser(
+        @Path("user") userId: Int
+    ): Response<ApiResponse<Nothing>>
+
+    @GET("mobile/social/mutes")
+    suspend fun getSocialMutes(
+        @Query("page") page: Int? = null
+    ): Response<SocialPaginatedResponse<SocialUserSummaryResponse>>
+
+    @POST("mobile/social/mutes")
+    suspend fun muteUser(
+        @Body body: SocialUserTargetRequest
+    ): Response<ApiResponse<Nothing>>
+
+    @DELETE("mobile/social/mutes/{user}")
+    suspend fun unmuteUser(
+        @Path("user") userId: Int
+    ): Response<ApiResponse<Nothing>>
+
+    // ==================== READING COLLECTION (PHASE 2) ====================
+
+    // Tab profil: Buku Saya & Rating milik pemilik profil (privasi di server).
+    @GET("mobile/social/profiles/{username}/collection")
+    suspend fun getProfileCollection(
+        @Path("username") username: String,
+        @Query("status") status: String? = null,
+        @Query("favorite") favorite: Int? = null,
+        @Query("page") page: Int? = null
+    ): Response<SocialPaginatedResponse<CollectionEntryResponse>>
+
+    @GET("mobile/social/profiles/{username}/ratings")
+    suspend fun getProfileRatings(
+        @Path("username") username: String,
+        @Query("page") page: Int? = null
+    ): Response<SocialPaginatedResponse<ProfileRatingResponse>>
+
+    @GET("mobile/social/collection")
+    suspend fun getCollection(
+        @Query("status") status: String? = null,
+        @Query("favorite") favorite: Int? = null,
+        @Query("page") page: Int? = null
+    ): Response<SocialPaginatedResponse<CollectionEntryResponse>>
+
+    @GET("mobile/social/collection/stats")
+    suspend fun getCollectionStats(): Response<ApiResponse<CollectionStatsResponse>>
+
+    @PUT("mobile/social/collection/{book}")
+    suspend fun upsertCollection(
+        @Path("book") bookId: Int,
+        @Body body: CollectionUpdateRequest
+    ): Response<ApiResponse<CollectionUpsertResponse>>
+
+    @DELETE("mobile/social/collection/{book}")
+    suspend fun deleteCollection(
+        @Path("book") bookId: Int
+    ): Response<ApiResponse<Nothing>>
+
+    // ==================== READING LIST (PHASE 2) ====================
+
+    @GET("mobile/social/lists")
+    suspend fun getReadingLists(
+        @Query("page") page: Int? = null
+    ): Response<SocialPaginatedResponse<ReadingListResponse>>
+
+    @GET("mobile/social/lists/discover")
+    suspend fun getDiscoverLists(
+        @Query("page") page: Int? = null
+    ): Response<SocialPaginatedResponse<ReadingListResponse>>
+
+    @GET("mobile/social/lists/{list}")
+    suspend fun getReadingList(
+        @Path("list") key: String,
+        @Query("items_page") itemsPage: Int? = null
+    ): Response<ApiResponse<ReadingListResponse>>
+
+    @POST("mobile/social/lists")
+    suspend fun createReadingList(
+        @Body body: ReadingListRequest
+    ): Response<ApiResponse<ReadingListResponse>>
+
+    @PUT("mobile/social/lists/{list}")
+    suspend fun updateReadingList(
+        @Path("list") key: String,
+        @Body body: ReadingListRequest
+    ): Response<ApiResponse<ReadingListResponse>>
+
+    @DELETE("mobile/social/lists/{list}")
+    suspend fun deleteReadingList(
+        @Path("list") key: String
+    ): Response<ApiResponse<Nothing>>
+
+    @POST("mobile/social/lists/{list}/books")
+    suspend fun addListBooks(
+        @Path("list") key: String,
+        @Body body: ReadingListBooksRequest
+    ): Response<ApiResponse<Map<String, Any>>>
+
+    @DELETE("mobile/social/lists/{list}/books/{book}")
+    suspend fun removeListBook(
+        @Path("list") key: String,
+        @Path("book") bookId: Int
+    ): Response<ApiResponse<Map<String, Int>>>
+
+    @PUT("mobile/social/lists/{list}/books/order")
+    suspend fun reorderListBooks(
+        @Path("list") key: String,
+        @Body body: ReadingListReorderRequest
+    ): Response<ApiResponse<ReadingListResponse>>
+
+    // ==================== RATING & COMMENTS (PHASE 3) ====================
+
+    // Beranda Social Reading (konsep §16)
+    @GET("mobile/social/home")
+    suspend fun getSocialHome(): Response<ApiResponse<SocialHomeResponse>>
+
+    @GET("mobile/catalog/books/{book}/ratings")
+    suspend fun socialRatingSummary(
+        @Path("book") bookId: Int
+    ): Response<ApiResponse<RatingSummaryResponse>>
+
+    @PUT("mobile/ratings/{book}")
+    suspend fun socialSubmitRating(
+        @Path("book") bookId: Int,
+        @Body body: RatingRequest
+    ): Response<ApiResponse<RatingSummaryResponse>>
+
+    @DELETE("mobile/ratings/{book}")
+    suspend fun socialDeleteRating(
+        @Path("book") bookId: Int
+    ): Response<ApiResponse<RatingSummaryResponse>>
+
+    @GET("mobile/books/{book}/my-rating-comments")
+    suspend fun socialMyRatingSummary(
+        @Path("book") bookId: Int
+    ): Response<ApiResponse<MyRatingSummaryResponse>>
+
+    @GET("mobile/catalog/books/{book}/comments")
+    suspend fun socialBookComments(
+        @Path("book") bookId: Int,
+        @Query("sort") sort: String? = null,
+        @Query("page") page: Int? = null,
+        @Query("per_page") perPage: Int? = null
+    ): Response<SocialPaginatedResponse<BookCommentResponse>>
+
+    @POST("mobile/catalog/books/{book}/comments")
+    suspend fun socialPostComment(
+        @Path("book") bookId: Int,
+        @Body body: CommentRequest
+    ): Response<ApiResponse<BookCommentResponse>>
+
+    @GET("mobile/comments/{comment}/replies")
+    suspend fun socialCommentReplies(
+        @Path("comment") commentId: Int,
+        @Query("page") page: Int? = null
+    ): Response<SocialPaginatedResponse<BookCommentResponse>>
+
+    @POST("mobile/comments/{comment}/replies")
+    suspend fun socialPostReply(
+        @Path("comment") commentId: Int,
+        @Body body: CommentRequest
+    ): Response<ApiResponse<BookCommentResponse>>
+
+    @PATCH("mobile/comments/{comment}")
+    suspend fun socialUpdateComment(
+        @Path("comment") commentId: Int,
+        @Body body: CommentRequest
+    ): Response<ApiResponse<BookCommentResponse>>
+
+    @DELETE("mobile/comments/{comment}")
+    suspend fun socialDeleteComment(
+        @Path("comment") commentId: Int
+    ): Response<ApiResponse<Nothing>>
+
+    @POST("mobile/comments/{comment}/like")
+    suspend fun socialLikeComment(
+        @Path("comment") commentId: Int
+    ): Response<ApiResponse<CommentLikeResponse>>
+
+    @DELETE("mobile/comments/{comment}/like")
+    suspend fun socialUnlikeComment(
+        @Path("comment") commentId: Int
+    ): Response<ApiResponse<CommentLikeResponse>>
+
+    // ==================== MODERASI (PHASE 5) ====================
+    @GET("mobile/social/reports/reasons")
+    suspend fun socialReportReasons(): Response<ApiResponse<ReportReasonsResponse>>
+
+    @POST("mobile/social/reports")
+    suspend fun socialCreateReport(
+        @Body body: CreateReportRequest
+    ): Response<ApiResponse<CreateReportResponse>>
+
+    @GET("mobile/social/restrictions/me")
+    suspend fun socialMyRestrictions(): Response<ApiResponse<RestrictionListResponse>>
+
+    @GET("mobile/social/appeals")
+    suspend fun socialMyAppeals(): Response<ApiResponse<AppealListResponse>>
+
+    @POST("mobile/social/appeals")
+    suspend fun socialCreateAppeal(
+        @Body body: CreateAppealRequest
+    ): Response<ApiResponse<CreateAppealResponse>>
 }

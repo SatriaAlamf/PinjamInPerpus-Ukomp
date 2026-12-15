@@ -23,6 +23,7 @@ class Setting extends Model
     public static function get(string $key, $default = null)
     {
         $setting = self::where('key', $key)->first();
+
         return $setting ? $setting->value : $default;
     }
 
@@ -59,6 +60,7 @@ class Setting extends Model
     public static function getBool(string $key, bool $default = false): bool
     {
         $value = self::get($key, $default);
+
         return filter_var($value, FILTER_VALIDATE_BOOLEAN);
     }
 }

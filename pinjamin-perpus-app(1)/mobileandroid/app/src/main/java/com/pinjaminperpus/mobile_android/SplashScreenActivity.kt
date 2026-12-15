@@ -6,32 +6,27 @@ import android.os.Handler
 import android.os.Looper
 import android.view.animation.AnimationUtils
 import android.widget.ImageView
+import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
-import com.pinjaminperpus.mobile_android.data.local.AuthPreferences
 
 class SplashScreenActivity : AppCompatActivity() {
-    private val SPLASH_SCREEN_DELAY = 3000L // 3 detik
+    private val SPLASH_SCREEN_DELAY = 2400L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_splash_screen)
 
-        // Get UI elements
         val logoImageView: ImageView = findViewById(R.id.logoImageView)
-        val appNameTextView: TextView = findViewById(R.id.appNameTextView)
         val taglineTextView: TextView = findViewById(R.id.taglineTextView)
+        val splashProgress: ProgressBar = findViewById(R.id.splashProgress)
 
-        // Apply animations
-        val fadeInAnimation = AnimationUtils.loadAnimation(this, R.anim.splash_fade_in)
-        val slideUpAnimation = AnimationUtils.loadAnimation(this, R.anim.splash_slide_up)
-        val scaleAnimation = AnimationUtils.loadAnimation(this, R.anim.splash_scale)
+        // Animasi sederhana berurutan: logo membesar-lunak, tagline naik,
+        // lalu indikator memuat muncul paling akhir.
+        logoImageView.startAnimation(AnimationUtils.loadAnimation(this, R.anim.splash_scale))
+        taglineTextView.startAnimation(AnimationUtils.loadAnimation(this, R.anim.splash_slide_up))
+        splashProgress.startAnimation(AnimationUtils.loadAnimation(this, R.anim.splash_fade_in_late))
 
-        logoImageView.startAnimation(scaleAnimation)
-        appNameTextView.startAnimation(slideUpAnimation)
-        taglineTextView.startAnimation(fadeInAnimation)
-
-        // Delay and navigate to MainActivity
         Handler(Looper.getMainLooper()).postDelayed({
             navigateToMainActivity()
         }, SPLASH_SCREEN_DELAY)
@@ -40,15 +35,15 @@ class SplashScreenActivity : AppCompatActivity() {
     private fun navigateToMainActivity() {
         val intent = Intent(this, MainActivity::class.java)
         startActivity(intent)
-        
-        // Transition animation
+
+        // Transisi halus ke layar utama
         overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out)
-        
+
         finish()
     }
 
     override fun onBackPressed() {
-        // Prevent back button press during splash screen
+        // Cegah tombol kembali saat splash tampil
         super.onBackPressed()
     }
 }

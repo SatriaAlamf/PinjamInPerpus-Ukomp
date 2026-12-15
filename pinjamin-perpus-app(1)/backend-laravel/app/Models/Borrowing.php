@@ -2,9 +2,9 @@
 
 namespace App\Models;
 
+use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Carbon\Carbon;
 
 class Borrowing extends Model
 {
@@ -26,13 +26,22 @@ class Borrowing extends Model
     protected $fillable = [
         'member_id',
         'book_id',
+        'book_copy_id',
+        'loan_batch_id',
+        'checkout_key',
+        'return_idempotency_key',
+        'requested_copy_code',
         'borrow_date',
         'due_date',
         'return_date',
         'status',
+        'outcome',
         'fine',
         'book_condition',
+        'condition_on_loan',
         'processed_by',
+        'received_by',
+        'source',
         'notes',
     ];
 
@@ -66,11 +75,35 @@ class Borrowing extends Model
     }
 
     /**
+     * Salinan fisik yang dipinjam (null untuk transaksi pra-eksemplar).
+     */
+    public function bookCopy()
+    {
+        return $this->belongsTo(BookCopy::class, 'book_copy_id');
+    }
+
+    /**
+     * Filter transaksi dalam satu batch checkout.
+     */
+    public function scopeSameBatch($query, string $batchId)
+    {
+        return $query->where('loan_batch_id', $batchId);
+    }
+
+    /**
      * Get the staff who processed this borrowing
      */
     public function processedBy()
     {
         return $this->belongsTo(User::class, 'processed_by');
+    }
+
+    /**
+     * Get the staff who received the book back
+     */
+    public function receivedBy()
+    {
+        return $this->belongsTo(User::class, 'received_by');
     }
 
     /**
@@ -98,7 +131,7 @@ class Borrowing extends Model
         if ($this->status === 'returned') {
             return 0;
         }
-        
+
         return Carbon::now()->startOfDay()->diffInDays($this->due_date, false);
     }
 
@@ -110,7 +143,7 @@ class Borrowing extends Model
         if ($this->status === 'returned') {
             return false;
         }
-        
+
         return $this->due_date < Carbon::now()->startOfDay();
     }
 
@@ -119,10 +152,10 @@ class Borrowing extends Model
      */
     public function getDaysOverdueAttribute(): int
     {
-        if (!$this->is_overdue) {
+        if (! $this->is_overdue) {
             return 0;
         }
-        
+
         return Carbon::now()->startOfDay()->diffInDays($this->due_date);
     }
 
@@ -140,7 +173,7 @@ class Borrowing extends Model
      */
     public function calculateFine(): int
     {
-        if (!$this->is_overdue) {
+        if (! $this->is_overdue) {
             return 0;
         }
 

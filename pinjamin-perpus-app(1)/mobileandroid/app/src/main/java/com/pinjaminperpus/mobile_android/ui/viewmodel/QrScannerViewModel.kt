@@ -13,6 +13,7 @@ import com.pinjaminperpus.mobile_android.data.remote.response.BorrowingResponse
 import com.pinjaminperpus.mobile_android.data.repository.AuthRepository
 import com.pinjaminperpus.mobile_android.data.repository.BookRepository
 import com.pinjaminperpus.mobile_android.data.repository.BorrowingRepository
+import com.pinjaminperpus.mobile_android.data.repository.CopyRepository
 import com.pinjaminperpus.mobile_android.ui.screens.scanner.ScanMode
 import com.pinjaminperpus.mobile_android.ui.screens.scanner.ScanResultState
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,6 +41,7 @@ class QrScannerViewModel(application: Application) : AndroidViewModel(applicatio
     private val authRepository = AuthRepository(apiService, authPreferences)
     private val bookRepository = BookRepository(apiService)
     private val borrowingRepository = BorrowingRepository(apiService)
+    private val copyRepository = CopyRepository(apiService)
     private val gson = Gson()
 
     private val _isProcessing = MutableStateFlow(false)
@@ -54,9 +56,23 @@ class QrScannerViewModel(application: Application) : AndroidViewModel(applicatio
     // Temporary storage for pending actions
     private var pendingBookDetail: BookDetailResponse? = null
     private var pendingBorrowing: BorrowingResponse? = null
-    private var pendingLoginEmail: String? = null
-    private var pendingLoginPassword: String? = null
-    private var currentMode: ScanMode = ScanMode.BORROW
+    private var pendingCopyCode: String? = null
+    private var currentMode: ScanMode = ScanMode.CHECK_BOOK
+
+    /**
+     * Dipakai saat mode pinjam dibuka dari halaman detail buku: hanya QR
+     * eksemplar milik buku ini yang diterima, sehingga unit fisik yang
+     * dipindai benar-benar buku yang diambil pembaca.
+     */
+    private var expectedBookId: Int? = null
+
+    private val _expectedBookId = MutableStateFlow<Int?>(null)
+    val expectedBookIdState: StateFlow<Int?> = _expectedBookId.asStateFlow()
+
+    fun setExpectedBook(bookId: Int?) {
+        expectedBookId = bookId?.takeIf { it > 0 }
+        _expectedBookId.value = expectedBookId
+    }
 
     /**
      * Process a scanned QR code string based on current mode
@@ -77,10 +93,10 @@ class QrScannerViewModel(application: Application) : AndroidViewModel(applicatio
                 val type = jsonObject?.get("type")?.asString
 
                 when (mode) {
-                    ScanMode.LOGIN -> handleLoginScan(jsonObject, qrData)
-                    ScanMode.BORROW -> handleBorrowScan(jsonObject, qrData, type)
-                    ScanMode.RETURN -> handleReturnScan(jsonObject, qrData, type)
-                    ScanMode.EXTEND -> handleExtendScan(jsonObject, qrData, type)
+                    ScanMode.CHECK_BOOK -> handleCheckBookScan(jsonObject, qrData, type)
+                    ScanMode.REQUEST_BORROW -> handleBorrowScan(jsonObject, qrData, type)
+                    ScanMode.REQUEST_RETURN -> handleReturnScan(jsonObject, qrData, type)
+                    ScanMode.REQUEST_EXTENSION -> handleExtendScan(jsonObject, qrData, type)
                 }
             } catch (e: Exception) {
                 Log.e("QrScannerVM", "Error processing QR code", e)
@@ -95,71 +111,203 @@ class QrScannerViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /**
-     * Handle LOGIN mode: expect member QR with email+password
+     * CHECK_BOOK: resolve kode → kelayakan + info buku (read-only).
      */
-    private suspend fun handleLoginScan(jsonObject: JsonObject?, qrData: String) {
-        if (jsonObject == null || jsonObject.get("type")?.asString != "member") {
+    private suspend fun handleCheckBookScan(jsonObject: JsonObject?, qrData: String, type: String?) {
+        if (type == "member") {
             _scanResult.value = ScanResultState.Error(
-                title = "QR Code Tidak Valid",
-                message = "QR Code ini bukan QR member. Gunakan QR Code dari kartu anggota digital Anda."
+                title = "QR Code Salah",
+                message = "Ini adalah QR Code member, bukan buku. Arahkan kamera ke QR Code eksemplar atau buku."
             )
             return
         }
 
-        val email = jsonObject.get("email")?.asString
-        val password = jsonObject.get("password")?.asString
+        val eligibility = copyRepository.checkEligibility(qrData).getOrNull()
 
-        if (email.isNullOrEmpty() || password.isNullOrEmpty()) {
-            _scanResult.value = ScanResultState.Error(
-                title = "QR Code Tidak Lengkap",
-                message = "QR Code member tidak memiliki data login. Silakan login manual atau minta petugas memperbarui QR Code."
+        if (eligibility?.copy?.copyCode != null) {
+            val bookDetail = eligibility.book?.id?.let { bookRepository.getBookDetail(it).getOrNull() }
+            pendingCopyCode = eligibility.copy.copyCode
+            pendingBookDetail = bookDetail
+            _scanResult.value = ScanResultState.BookFound(
+                book = bookDetail ?: emptyBookDetail(eligibility),
+                qrData = qrData,
+                copyCode = eligibility.copy.copyCode,
+                loanable = eligibility.loanable,
+                reasonText = eligibility.reasonText
             )
             return
         }
 
-        pendingLoginEmail = email
-        pendingLoginPassword = password
-
-        _scanResult.value = ScanResultState.LoginData(
-            email = email,
-            password = password
+        // Kode judul/ISBN lama: tetap dikenali, tanpa permintaan eksemplar (AND-Q03).
+        val bookDetail = findBookFromQr(jsonObject, qrData) ?: return
+        pendingCopyCode = null
+        pendingBookDetail = bookDetail
+        _scanResult.value = ScanResultState.BookFound(
+            book = bookDetail,
+            qrData = qrData,
+            loanable = false,
+            reasonText = "Kode judul terdeteksi. Pindai QR eksemplar untuk mengajukan pinjam."
         )
     }
 
     /**
-     * Handle BORROW mode: scan book QR → find book → show info → request borrow
+     * Blueprint Fase 8: pesan error baru — kode alasan dari backend
+     * dipetakan ke pesan Indonesia yang menjelaskan apa yang harus
+     * dilakukan, bukan sekadar menyatakan kegagalan.
+     */
+    private fun reasonMessage(code: String?, fallback: String?): String? {
+        if (fallback != null && code == null) return fallback
+
+        return when (code) {
+            "RETIRED" -> "Eksemplar ini sudah dikeluarkan dari koleksi."
+            "LOST" -> "Eksemplar ini dilaporkan hilang. Hubungi petugas untuk informasi lebih lanjut."
+            "MAINTENANCE" -> "Eksemplar ini sedang dalam pemeliharaan. Pilih eksemplar lain dari judul yang sama."
+            "ON_LOAN" -> "Eksemplar ini sedang dipinjam. Pilih eksemplar lain dari judul yang sama."
+            "MEMBER_INACTIVE" -> "Akun Anda tidak aktif. Hubungi petugas perpustakaan."
+            "MEMBER_HAS_FINES" -> "Lunasi denda Anda terlebih dahulu sebelum meminjam."
+            "ALREADY_BORROWED_TITLE" -> "Anda sedang meminjam judul ini. Kembalikan dulu sebelum meminjam lagi."
+            else -> fallback
+        }
+    }
+
+    private fun emptyBookDetail(eligibility: com.pinjaminperpus.mobile_android.data.remote.response.CopyEligibilityResponse): BookDetailResponse {
+        val book = com.pinjaminperpus.mobile_android.data.remote.response.BookResponse(
+            id = eligibility.book?.id ?: 0,
+            title = eligibility.book?.title ?: "",
+            author = eligibility.book?.author ?: "",
+            cover = eligibility.book?.cover
+        )
+        return BookDetailResponse(book = book)
+    }
+
+    /**
+     * Handle BORROW mode: scan book QR → find book → show info → request borrow.
+     *
+     * Blueprint Fase 8 (M-1/M-2): dispatch QR tegas — QR yang sama memberi
+     * hasil identitas yang sama di semua mode. QR judul pada mode pinjam
+     * tetap menampilkan buku dengan pesan penjelasan, bukan error keras.
      */
     private suspend fun handleBorrowScan(jsonObject: JsonObject?, qrData: String, type: String?) {
         if (type == "member") {
             _scanResult.value = ScanResultState.Error(
                 title = "QR Code Salah",
-                message = "Ini adalah QR Code member, bukan buku. Arahkan kamera ke QR Code buku."
+                message = "Ini adalah QR Code member, bukan buku. Arahkan kamera ke QR Code eksemplar."
             )
             return
         }
 
-        val bookDetail = findBookFromQr(jsonObject, qrData)
-        if (bookDetail != null) {
+        val eligibility = copyRepository.checkEligibility(qrData).getOrNull()
+
+        if (eligibility?.copy?.copyCode != null) {
+            val scannedBookId = eligibility.book?.id
+            val requiredBookId = expectedBookId
+
+            if (requiredBookId != null && scannedBookId != null && scannedBookId != requiredBookId) {
+                _scanResult.value = ScanResultState.Error(
+                    title = "Buku Tidak Sesuai",
+                    message = "QR eksemplar ini milik buku lain. Pindai QR pada eksemplar buku yang sedang kamu buka."
+                )
+                return
+            }
+
+            if (!eligibility.loanable) {
+                _scanResult.value = ScanResultState.Error(
+                    title = "Tidak Bisa Dipinjam",
+                    message = reasonMessage(eligibility.reasonCode, eligibility.reasonText)
+                        ?: "Eksemplar ini sedang tidak dapat dipinjam."
+                )
+                return
+            }
+
+            val bookDetail = eligibility.book?.id?.let { bookRepository.getBookDetail(it).getOrNull() }
+            pendingCopyCode = eligibility.copy.copyCode
             pendingBookDetail = bookDetail
             _scanResult.value = ScanResultState.BookFound(
-                book = bookDetail,
-                qrData = qrData
+                book = bookDetail ?: emptyBookDetail(eligibility),
+                qrData = qrData,
+                copyCode = eligibility.copy.copyCode,
+                loanable = true
             )
+            return
         }
+
+        // QR judul tidak boleh dipakai untuk meminjam: peminjaman harus terikat
+        // ke satu eksemplar fisik (Fase 8: copy_code wajib dari scan eksemplar).
+        val bookDetail = findBookFromQr(jsonObject, qrData)
+        if (bookDetail == null) {
+            _scanResult.value = ScanResultState.Error(
+                title = "Kode Tidak Dikenali",
+                message = "Kode ini bukan QR eksemplar yang dikenali. Pindai QR pada label eksemplar (PIP-EX-…)."
+            )
+            return
+        }
+
+        val requiredBookId = expectedBookId
+        if (requiredBookId != null && bookDetail.book.id != requiredBookId) {
+            _scanResult.value = ScanResultState.Error(
+                title = "Buku Tidak Sesuai",
+                message = "QR ini untuk buku lain. Pindai QR pada eksemplar buku yang sedang kamu buka."
+            )
+            return
+        }
+
+        pendingCopyCode = null
+        pendingBookDetail = bookDetail
+        _scanResult.value = ScanResultState.BookFound(
+            book = bookDetail,
+            qrData = qrData,
+            loanable = false,
+            reasonText = "Kode judul terdeteksi. Untuk mengajukan pinjam, pindai QR pada label eksemplar unit fisik."
+        )
     }
 
     /**
-     * Handle RETURN mode: scan book QR → find active borrowing for that book
+     * Handle RETURN mode: scan eksemplar → eligibility menentukan transaksi aktif.
+     * Jika QR berisi kode judul lama, fallback ke pencarian per book_id.
      */
     private suspend fun handleReturnScan(jsonObject: JsonObject?, qrData: String, type: String?) {
         if (type == "member") {
             _scanResult.value = ScanResultState.Error(
                 title = "QR Code Salah",
-                message = "Ini adalah QR Code member, bukan buku. Arahkan kamera ke QR Code buku."
+                message = "Ini adalah QR Code member, bukan buku. Arahkan kamera ke QR Code eksemplar."
             )
             return
         }
 
+        val eligibility = copyRepository.checkEligibility(qrData).getOrNull()
+
+        if (eligibility?.copy?.copyCode != null) {
+            val borrowingId = eligibility.activeBorrowingId
+
+            if (!eligibility.canRequestReturn || borrowingId == null) {
+                _scanResult.value = ScanResultState.Error(
+                    title = "Bukan Peminjaman Anda",
+                    message = "Eksemplar ini tidak terkait peminjaman aktif Anda."
+                )
+                return
+            }
+
+            val borrowing = findBorrowingById(borrowingId)
+            if (borrowing == null) {
+                _scanResult.value = ScanResultState.Error(
+                    title = "Transaksi Tidak Ditemukan",
+                    message = "Data peminjaman untuk eksemplar ini tidak dapat dimuat. Coba muat ulang Riwayat."
+                )
+                return
+            }
+
+            val bookDetail = eligibility.book?.id?.let { bookRepository.getBookDetail(it).getOrNull() }
+            pendingCopyCode = eligibility.copy.copyCode
+            pendingBorrowing = borrowing
+            pendingBookDetail = bookDetail
+            _scanResult.value = ScanResultState.BorrowingFound(
+                borrowing = borrowing,
+                book = bookDetail ?: emptyBookDetail(eligibility)
+            )
+            return
+        }
+
+        // Fallback: QR judul lama tanpa kode eksemplar (AND-Q03).
         val bookDetail = findBookFromQr(jsonObject, qrData)
         if (bookDetail == null) return
 
@@ -181,17 +329,59 @@ class QrScannerViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /**
-     * Handle EXTEND mode: scan book QR → find active borrowing → request extension
+     * Handle EXTEND mode: scan eksemplar → eligibility → pengajuan perpanjangan.
      */
     private suspend fun handleExtendScan(jsonObject: JsonObject?, qrData: String, type: String?) {
         if (type == "member") {
             _scanResult.value = ScanResultState.Error(
                 title = "QR Code Salah",
-                message = "Ini adalah QR Code member, bukan buku. Arahkan kamera ke QR Code buku."
+                message = "Ini adalah QR Code member, bukan buku. Arahkan kamera ke QR Code eksemplar."
             )
             return
         }
 
+        val eligibility = copyRepository.checkEligibility(qrData).getOrNull()
+
+        if (eligibility?.copy?.copyCode != null) {
+            val borrowingId = eligibility.activeBorrowingId
+
+            if (borrowingId == null) {
+                _scanResult.value = ScanResultState.Error(
+                    title = "Bukan Peminjaman Anda",
+                    message = "Eksemplar ini tidak terkait peminjaman aktif Anda."
+                )
+                return
+            }
+
+            if (!eligibility.canRequestExtension) {
+                _scanResult.value = ScanResultState.Error(
+                    title = "Tidak Dapat Diperpanjang",
+                    message = "Peminjaman eksemplar ini tidak memenuhi syarat perpanjangan (mungkin terlambat atau sudah mencapai batas)."
+                )
+                return
+            }
+
+            val borrowing = findBorrowingById(borrowingId)
+            if (borrowing == null) {
+                _scanResult.value = ScanResultState.Error(
+                    title = "Transaksi Tidak Ditemukan",
+                    message = "Data peminjaman untuk eksemplar ini tidak dapat dimuat. Coba muat ulang Riwayat."
+                )
+                return
+            }
+
+            val bookDetail = eligibility.book?.id?.let { bookRepository.getBookDetail(it).getOrNull() }
+            pendingCopyCode = eligibility.copy.copyCode
+            pendingBorrowing = borrowing
+            pendingBookDetail = bookDetail
+            _scanResult.value = ScanResultState.BorrowingFound(
+                borrowing = borrowing,
+                book = bookDetail ?: emptyBookDetail(eligibility)
+            )
+            return
+        }
+
+        // Fallback: QR judul lama tanpa kode eksemplar (AND-Q03).
         val bookDetail = findBookFromQr(jsonObject, qrData)
         if (bookDetail == null) return
 
@@ -257,7 +447,18 @@ class QrScannerViewModel(application: Application) : AndroidViewModel(applicatio
     }
 
     /**
-     * Confirm the pending action (borrow/return/extend/login)
+     * Ambil transaksi aktif berdasarkan id (dari eligibility.active_borrowing_id).
+     */
+    private suspend fun findBorrowingById(borrowingId: Int): BorrowingResponse? {
+        val result = borrowingRepository.getActiveBorrowings()
+        if (result.isSuccess) {
+            return result.getOrNull()?.find { it.id == borrowingId }
+        }
+        return null
+    }
+
+    /**
+     * Confirm the pending action (borrow/return/extend)
      */
     fun confirmAction() {
         viewModelScope.launch {
@@ -265,51 +466,46 @@ class QrScannerViewModel(application: Application) : AndroidViewModel(applicatio
 
             try {
                 when (currentMode) {
-                    ScanMode.LOGIN -> {
-                        val email = pendingLoginEmail
-                        val password = pendingLoginPassword
-                        if (email != null && password != null) {
-                            val result = authRepository.login(email, password)
-                            result.onSuccess {
-                                _scanResult.value = ScanResultState.Success(
-                                    title = "Login Berhasil!",
-                                    message = "Selamat datang kembali"
-                                )
-                                _loginSuccess.value = true
-                            }.onFailure { e ->
-                                _scanResult.value = ScanResultState.Error(
-                                    title = "Login Gagal",
-                                    message = e.message ?: "Email atau password salah"
-                                )
-                            }
-                        }
+                    ScanMode.CHECK_BOOK -> {
+                        // Mode cek buku bersifat read-only.
                     }
-                    ScanMode.BORROW -> {
+                    ScanMode.REQUEST_BORROW -> {
                         val book = pendingBookDetail
-                        if (book != null) {
-                            val result = borrowingRepository.requestBorrow(book.book.id)
-                            result.onSuccess {
-                                _scanResult.value = ScanResultState.Success(
-                                    title = "Peminjaman Berhasil!",
-                                    message = "Buku \"${book.book.title}\" berhasil diajukan untuk dipinjam. Silakan tunggu konfirmasi petugas."
-                                )
-                            }.onFailure { e ->
-                                val rawMessage = e.message ?: "Gagal mengajukan peminjaman"
-                                val isNonMemberFailure = rawMessage.contains("member aktif", ignoreCase = true) ||
-                                    rawMessage.contains("ajukan menjadi member", ignoreCase = true)
+                        if (book == null) {
+                            return@launch
+                        }
 
-                                _scanResult.value = ScanResultState.Error(
-                                    title = if (isNonMemberFailure) "Belum Menjadi Member" else "Peminjaman Gagal",
-                                    message = if (isNonMemberFailure) {
-                                        "Akun Anda masih mode pengguna umum. Ajukan menjadi member di halaman profil untuk menggunakan peminjaman via scan QR."
-                                    } else {
-                                        rawMessage
-                                    }
-                                )
-                            }
+                        // Wajib eksemplar: jangan izinkan pinjam tanpa copy_code.
+                        if (pendingCopyCode == null) {
+                            _scanResult.value = ScanResultState.Error(
+                                title = "Pindai QR Eksemplar",
+                                message = "Peminjaman perlu QR pada label eksemplar agar tercatat unit yang kamu ambil. Pindai QR di rak buku, bukan QR judul."
+                            )
+                            return@launch
+                        }
+
+                        val result = borrowingRepository.requestBorrow(book.book.id, pendingCopyCode)
+                        result.onSuccess {
+                            _scanResult.value = ScanResultState.Success(
+                                title = "Peminjaman Berhasil!",
+                                message = "Eksemplar buku \"${book.book.title}\" berhasil diajukan untuk dipinjam. Silakan tunggu konfirmasi petugas."
+                            )
+                        }.onFailure { e ->
+                            val rawMessage = e.message ?: "Gagal mengajukan peminjaman"
+                            val isNonMemberFailure = rawMessage.contains("member aktif", ignoreCase = true) ||
+                                rawMessage.contains("ajukan menjadi member", ignoreCase = true)
+
+                            _scanResult.value = ScanResultState.Error(
+                                title = if (isNonMemberFailure) "Belum Menjadi Member" else "Peminjaman Gagal",
+                                message = if (isNonMemberFailure) {
+                                    "Akun Anda masih mode pengguna umum. Ajukan menjadi member di halaman profil untuk menggunakan peminjaman via scan QR."
+                                } else {
+                                    rawMessage
+                                }
+                            )
                         }
                     }
-                    ScanMode.RETURN -> {
+                    ScanMode.REQUEST_RETURN -> {
                         val borrowing = pendingBorrowing
                         if (borrowing != null) {
                             val result = borrowingRepository.requestReturn(borrowing.id)
@@ -326,7 +522,7 @@ class QrScannerViewModel(application: Application) : AndroidViewModel(applicatio
                             }
                         }
                     }
-                    ScanMode.EXTEND -> {
+                    ScanMode.REQUEST_EXTENSION -> {
                         val borrowing = pendingBorrowing
                         if (borrowing != null) {
                             val result = borrowingRepository.requestExtension(
@@ -367,8 +563,7 @@ class QrScannerViewModel(application: Application) : AndroidViewModel(applicatio
         _isProcessing.value = false
         pendingBookDetail = null
         pendingBorrowing = null
-        pendingLoginEmail = null
-        pendingLoginPassword = null
+        pendingCopyCode = null
     }
 
     /**

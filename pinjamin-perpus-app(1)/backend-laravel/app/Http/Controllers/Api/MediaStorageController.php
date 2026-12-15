@@ -19,7 +19,7 @@ class MediaStorageController extends Controller
         $disk = Storage::disk('public');
         $root = self::ROOT_FOLDER;
 
-        if (!$disk->exists($root)) {
+        if (! $disk->exists($root)) {
             $disk->makeDirectory($root);
         }
 
@@ -55,17 +55,18 @@ class MediaStorageController extends Controller
         $search = strtolower(trim((string) $request->get('search', '')));
         $perPage = (int) $request->get('per_page', 40);
 
-        if (!$disk->exists($folder)) {
+        if (! $disk->exists($folder)) {
             return $this->notFoundResponse('Folder media tidak ditemukan');
         }
 
         $allFiles = collect($disk->files($folder))->map(function ($path) use ($disk) {
-            $absolutePath = storage_path('app/public/' . $path);
+            $absolutePath = storage_path('app/public/'.$path);
+
             return [
                 'path' => $path,
                 'name' => basename($path),
                 'folder' => dirname($path),
-                'url' => asset('storage/' . $path),
+                'url' => asset('storage/'.$path),
                 'size' => $disk->size($path),
                 'last_modified' => date('c', $disk->lastModified($path)),
                 'mime_type' => file_exists($absolutePath) ? mime_content_type($absolutePath) : null,
@@ -104,24 +105,24 @@ class MediaStorageController extends Controller
         ]);
 
         $disk = Storage::disk('public');
-        $folder = $this->normalizeFolder($request->get('folder', self::ROOT_FOLDER . '/books/covers'));
+        $folder = $this->normalizeFolder($request->get('folder', self::ROOT_FOLDER.'/books/covers'));
 
-        if (!$disk->exists($folder)) {
+        if (! $disk->exists($folder)) {
             $disk->makeDirectory($folder);
         }
 
         $file = $request->file('file');
-        $filename = Str::uuid() . '-' . Str::slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME));
+        $filename = Str::uuid().'-'.Str::slug(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME));
         $extension = $file->getClientOriginalExtension();
-        $path = $file->storeAs($folder, $filename . '.' . $extension, 'public');
+        $path = $file->storeAs($folder, $filename.'.'.$extension, 'public');
 
         return $this->createdResponse([
             'path' => $path,
             'folder' => dirname($path),
             'name' => basename($path),
-            'url' => asset('storage/' . $path),
+            'url' => asset('storage/'.$path),
             'size' => $disk->size($path),
-            'mime_type' => mime_content_type(storage_path('app/public/' . $path)),
+            'mime_type' => mime_content_type(storage_path('app/public/'.$path)),
         ], 'Media berhasil diunggah');
     }
 
@@ -159,20 +160,20 @@ class MediaStorageController extends Controller
         }
         $targetFolder = $this->normalizeFolder($request->target_folder);
 
-        if (!$disk->exists($path)) {
+        if (! $disk->exists($path)) {
             return $this->notFoundResponse('File tidak ditemukan');
         }
 
-        if (!$disk->exists($targetFolder)) {
+        if (! $disk->exists($targetFolder)) {
             $disk->makeDirectory($targetFolder);
         }
 
-        $targetPath = $targetFolder . '/' . basename($path);
+        $targetPath = $targetFolder.'/'.basename($path);
         $disk->move($path, $targetPath);
 
         return $this->successResponse([
             'path' => $targetPath,
-            'url' => asset('storage/' . $targetPath),
+            'url' => asset('storage/'.$targetPath),
         ], 'File berhasil dipindahkan');
     }
 
@@ -188,7 +189,7 @@ class MediaStorageController extends Controller
             return $this->errorResponse('Path file tidak valid', 422);
         }
 
-        if (!$disk->exists($path)) {
+        if (! $disk->exists($path)) {
             return $this->notFoundResponse('File tidak ditemukan');
         }
 
@@ -210,7 +211,7 @@ class MediaStorageController extends Controller
             return $this->errorResponse('Path file tidak valid', 422);
         }
 
-        if (!$disk->exists($path)) {
+        if (! $disk->exists($path)) {
             return $this->notFoundResponse('File tidak ditemukan');
         }
 
@@ -222,14 +223,14 @@ class MediaStorageController extends Controller
         $dir = dirname($path);
         $extension = pathinfo($path, PATHINFO_EXTENSION);
         $base = pathinfo($newName, PATHINFO_FILENAME);
-        $targetPath = $dir . '/' . Str::slug($base);
+        $targetPath = $dir.'/'.Str::slug($base);
 
-        if ($targetPath === $dir . '/') {
+        if ($targetPath === $dir.'/') {
             return $this->errorResponse('Nama file tidak valid', 422);
         }
 
         if ($extension !== '') {
-            $targetPath .= '.' . $extension;
+            $targetPath .= '.'.$extension;
         }
 
         if ($targetPath !== $path && $disk->exists($targetPath)) {
@@ -242,7 +243,7 @@ class MediaStorageController extends Controller
 
         return $this->successResponse([
             'path' => $targetPath,
-            'url' => asset('storage/' . $targetPath),
+            'url' => asset('storage/'.$targetPath),
             'name' => basename($targetPath),
         ], 'Nama file berhasil diubah');
     }
@@ -266,15 +267,15 @@ class MediaStorageController extends Controller
             return $this->errorResponse('Nama folder tidak valid', 422);
         }
 
-        if (!$disk->exists($folder)) {
+        if (! $disk->exists($folder)) {
             return $this->notFoundResponse('Folder tidak ditemukan');
         }
 
         $parent = dirname($folder);
-        $targetFolder = ($parent === '.' ? '' : $parent . '/') . $newName;
+        $targetFolder = ($parent === '.' ? '' : $parent.'/').$newName;
         $targetFolder = preg_replace('#/+#', '/', $targetFolder);
 
-        if (!str_starts_with($targetFolder, self::ROOT_FOLDER)) {
+        if (! str_starts_with($targetFolder, self::ROOT_FOLDER)) {
             return $this->errorResponse('Target folder tidak valid', 422);
         }
 
@@ -287,20 +288,20 @@ class MediaStorageController extends Controller
                 ->sortBy(fn ($dir) => strlen($dir));
 
             foreach ($subDirectories as $dir) {
-                $mapped = $targetFolder . substr($dir, strlen($folder));
-                if (!$disk->exists($mapped)) {
+                $mapped = $targetFolder.substr($dir, strlen($folder));
+                if (! $disk->exists($mapped)) {
                     $disk->makeDirectory($mapped);
                 }
             }
 
-            if (!$disk->exists($targetFolder)) {
+            if (! $disk->exists($targetFolder)) {
                 $disk->makeDirectory($targetFolder);
             }
 
             foreach ($disk->allFiles($folder) as $file) {
-                $mappedFile = $targetFolder . substr($file, strlen($folder));
+                $mappedFile = $targetFolder.substr($file, strlen($folder));
                 $mappedDir = dirname($mappedFile);
-                if (!$disk->exists($mappedDir)) {
+                if (! $disk->exists($mappedDir)) {
                     $disk->makeDirectory($mappedDir);
                 }
                 $disk->move($file, $mappedFile);
@@ -328,7 +329,7 @@ class MediaStorageController extends Controller
             return $this->errorResponse('Folder root tidak dapat dihapus', 422);
         }
 
-        if (!$disk->exists($folder)) {
+        if (! $disk->exists($folder)) {
             return $this->notFoundResponse('Folder tidak ditemukan');
         }
 
@@ -345,9 +346,9 @@ class MediaStorageController extends Controller
             return self::ROOT_FOLDER;
         }
 
-        if (!str_starts_with($folder, self::ROOT_FOLDER . '/')) {
+        if (! str_starts_with($folder, self::ROOT_FOLDER.'/')) {
             if ($folder !== self::ROOT_FOLDER) {
-                $folder = self::ROOT_FOLDER . '/' . $folder;
+                $folder = self::ROOT_FOLDER.'/'.$folder;
             }
         }
 
@@ -358,7 +359,7 @@ class MediaStorageController extends Controller
     {
         $path = trim(str_replace('\\', '/', $path), '/');
 
-        if (!str_starts_with($path, self::ROOT_FOLDER . '/')) {
+        if (! str_starts_with($path, self::ROOT_FOLDER.'/')) {
             return null;
         }
 

@@ -85,7 +85,7 @@ class FineCalculatorService
             return [
                 'type' => 'damage',
                 'calculation_mode' => 'percentage',
-                'description' => 'Denda kerusakan buku (' . rtrim(rtrim((string) $percentage, '0'), '.') . '%)',
+                'description' => 'Denda kerusakan buku ('.rtrim(rtrim((string) $percentage, '0'), '.').'%)',
                 'quantity' => 1,
                 'unit_amount' => $price,
                 'percentage' => $percentage,

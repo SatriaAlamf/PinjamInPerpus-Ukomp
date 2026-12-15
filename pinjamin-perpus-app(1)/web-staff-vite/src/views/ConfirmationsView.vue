@@ -22,8 +22,10 @@ import {
 } from 'lucide-vue-next'
 import { format, differenceInDays, parseISO, addDays } from 'date-fns'
 import { id as localeId } from 'date-fns/locale'
+import { useAuthStore } from '@/stores/auth'
 
 const badgeStore = useBadgeStore()
+const authStore = useAuthStore()
 
 // State
 type TabType = 'registrations' | 'borrowings' | 'returns' | 'extensions'
@@ -92,7 +94,8 @@ const filteredRegistrations = computed(() => {
   return pendingRegistrations.value.filter(m => 
     m.name.toLowerCase().includes(query) || 
     m.email.toLowerCase().includes(query) ||
-    (m.nim_nip && m.nim_nip.toLowerCase().includes(query))
+    (m.nik && m.nik.toLowerCase().includes(query)) ||
+    (m.institutional_number && m.institutional_number.toLowerCase().includes(query))
   )
 })
 
@@ -127,7 +130,7 @@ const filteredExtensions = computed(() => {
 const registrationColumns = [
   { key: 'name', label: 'Nama', sortable: true },
   { key: 'email', label: 'Email' },
-  { key: 'nim_nip', label: 'NIM/NIP' },
+  { key: 'identity', label: 'NIK / NIS-NIM-NIP' },
   { key: 'type', label: 'Tipe', sortable: true },
   { key: 'phone', label: 'Telepon' },
   { key: 'created_at', label: 'Tanggal Daftar', sortable: true },
@@ -244,6 +247,24 @@ const openDetailModal = (item: any, type: TabType) => {
   selectedType.value = type
   isDetailModalOpen.value = true
 }
+
+// Permission per tab: tombol aksi hanya muncul bila diizinkan backend.
+const APPROVE_PERMISSIONS: Record<TabType, string> = {
+  registrations: 'members.approve',
+  borrowings: 'borrowings.approve',
+  returns: 'borrowings.return.approve',
+  extensions: 'extensions.approve'
+}
+
+const REJECT_PERMISSIONS: Record<TabType, string> = {
+  registrations: 'members.reject',
+  borrowings: 'borrowings.reject',
+  returns: 'borrowings.return.approve',
+  extensions: 'extensions.reject'
+}
+
+const canApprove = (type: TabType) => authStore.hasPermission(APPROVE_PERMISSIONS[type])
+const canReject = (type: TabType) => authStore.hasPermission(REJECT_PERMISSIONS[type])
 
 // Handle approve actions
 const handleApprove = async () => {
@@ -522,8 +543,13 @@ onMounted(() => {
           <div class="font-medium text-gray-900">{{ row.name }}</div>
         </template>
         
-        <template #nim_nip="{ row }">
-          <span class="font-mono text-sm">{{ row.nim_nip || '-' }}</span>
+        <template #identity="{ row }">
+          <div class="space-y-0.5">
+            <div class="font-mono text-sm text-gray-900">{{ row.nik || '-' }}</div>
+            <div v-if="row.institutional_number" class="text-xs text-gray-500">
+              {{ row.institutional_type }}: {{ row.institutional_number }}
+            </div>
+          </div>
         </template>
         
         <template #type="{ row }">
@@ -538,11 +564,11 @@ onMounted(() => {
         
         <template #actions="{ row }">
           <div class="flex items-center gap-2">
-            <BaseButton size="sm" variant="primary" @click.stop="openApproveModal(row, 'registrations')">
+            <BaseButton v-if="canApprove('registrations')" size="sm" variant="primary" @click.stop="openApproveModal(row, 'registrations')">
               <CheckCircle class="w-4 h-4" />
               Setujui
             </BaseButton>
-            <BaseButton size="sm" variant="secondary" @click.stop="openRejectModal(row, 'registrations')">
+            <BaseButton v-if="canReject('registrations')" size="sm" variant="secondary" @click.stop="openRejectModal(row, 'registrations')">
               <XCircle class="w-4 h-4" />
               Tolak
             </BaseButton>
@@ -582,11 +608,11 @@ onMounted(() => {
         
         <template #actions="{ row }">
           <div class="flex items-center gap-2">
-            <BaseButton size="sm" variant="primary" @click.stop="openApproveModal(row, 'borrowings')">
+            <BaseButton v-if="canApprove('borrowings')" size="sm" variant="primary" @click.stop="openApproveModal(row, 'borrowings')">
               <CheckCircle class="w-4 h-4" />
               Konfirmasi
             </BaseButton>
-            <BaseButton size="sm" variant="secondary" @click.stop="openRejectModal(row, 'borrowings')">
+            <BaseButton v-if="canReject('borrowings')" size="sm" variant="secondary" @click.stop="openRejectModal(row, 'borrowings')">
               <XCircle class="w-4 h-4" />
               Tolak
             </BaseButton>
@@ -646,11 +672,11 @@ onMounted(() => {
         
         <template #actions="{ row }">
           <div class="flex items-center gap-2">
-            <BaseButton size="sm" variant="primary" @click.stop="openApproveModal(row, 'returns')">
+            <BaseButton v-if="canApprove('returns')" size="sm" variant="primary" @click.stop="openApproveModal(row, 'returns')">
               <CheckCircle class="w-4 h-4" />
               Konfirmasi
             </BaseButton>
-            <BaseButton size="sm" variant="secondary" @click.stop="openRejectModal(row, 'returns')">
+            <BaseButton v-if="canReject('returns')" size="sm" variant="secondary" @click.stop="openRejectModal(row, 'returns')">
               <XCircle class="w-4 h-4" />
               Tolak
             </BaseButton>
@@ -706,11 +732,11 @@ onMounted(() => {
         
         <template #actions="{ row }">
           <div class="flex items-center gap-2">
-            <BaseButton size="sm" variant="primary" @click.stop="openApproveModal(row, 'extensions')">
+            <BaseButton v-if="canApprove('extensions')" size="sm" variant="primary" @click.stop="openApproveModal(row, 'extensions')">
               <CheckCircle class="w-4 h-4" />
               Setujui
             </BaseButton>
-            <BaseButton size="sm" variant="secondary" @click.stop="openRejectModal(row, 'extensions')">
+            <BaseButton v-if="canReject('extensions')" size="sm" variant="secondary" @click.stop="openRejectModal(row, 'extensions')">
               <XCircle class="w-4 h-4" />
               Tolak
             </BaseButton>

@@ -9,6 +9,9 @@ import { id as localeId } from 'date-fns/locale'
 import * as XLSX from 'xlsx'
 import jsPDF from 'jspdf'
 import autoTable from 'jspdf-autotable'
+import { useAuthStore } from '@/stores/auth'
+
+const authStore = useAuthStore()
 
 // State
 const selectedPeriod = ref('7days')
@@ -21,7 +24,7 @@ const borrowingTrends = ref<Array<{ date: string; borrowed: number; returned: nu
 const categoryDistribution = ref<Array<{ label: string; value: number }>>([])
 const topBooks = ref<Array<{ label: string; value: number }>>([])
 const topBorrowedBooks = ref<Array<{ id: number; title: string; author: string; borrowed: number }>>([])
-const topActiveMembers = ref<Array<{ member: { id: number; name: string; nim_nip: string; photo?: string }; count: number }>>([])
+const topActiveMembers = ref<Array<{ member: { id: number; name: string; member_id?: string; nik?: string | null; institutional_type?: string | null; institutional_number?: string | null; photo?: string }; count: number }>>([])
 
 // For export
 const allBooks = ref<any[]>([])
@@ -215,7 +218,8 @@ const exportMembersExcel = async () => {
   try {
     const data = allMembers.value.map((m: any) => ({
       'ID': m.id,
-      'NIM/NIP': m.nim_nip,
+      'NIK': m.nik || '',
+      'NIS/NIM/NIP': m.institutional_number || '',
       'Nama': m.name,
       'Email': m.email,
       'No. HP': m.phone,
@@ -413,7 +417,9 @@ watch(selectedPeriod, () => {
               />
               <div class="flex-1 min-w-0">
                 <p class="font-medium text-gray-900 truncate">{{ item.member?.name }}</p>
-                <p class="text-sm text-gray-500">{{ item.member?.nim_nip }}</p>
+                <p class="text-sm text-gray-500">
+                  {{ item.member?.institutional_number || item.member?.member_id || '' }}
+                </p>
               </div>
               <div class="text-right">
                 <p class="font-semibold text-gray-900">{{ item.count }}</p>
@@ -442,11 +448,11 @@ watch(selectedPeriod, () => {
               </div>
             </div>
             <div class="flex gap-2">
-              <BaseButton size="sm" class="flex-1" :loading="isExporting" @click="exportBorrowingsExcel">
+              <BaseButton v-if="authStore.hasPermission('reports.export')" size="sm" class="flex-1" :loading="isExporting" @click="exportBorrowingsExcel">
                 <Download class="w-4 h-4" />
                 Excel
               </BaseButton>
-              <BaseButton size="sm" variant="secondary" class="flex-1" :loading="isExporting" @click="exportBorrowingsPDF">
+              <BaseButton v-if="authStore.hasPermission('reports.export')" size="sm" variant="secondary" class="flex-1" :loading="isExporting" @click="exportBorrowingsPDF">
                 <FileText class="w-4 h-4" />
                 PDF
               </BaseButton>
@@ -464,7 +470,7 @@ watch(selectedPeriod, () => {
                 <p class="text-xs text-gray-500">Export seluruh data buku</p>
               </div>
             </div>
-            <BaseButton size="sm" class="w-full" :loading="isExporting" @click="exportBooksExcel">
+            <BaseButton v-if="authStore.hasPermission('reports.export')" size="sm" class="w-full" :loading="isExporting" @click="exportBooksExcel">
               <Download class="w-4 h-4" />
               Export Excel
             </BaseButton>
@@ -481,7 +487,7 @@ watch(selectedPeriod, () => {
                 <p class="text-xs text-gray-500">Export seluruh data member</p>
               </div>
             </div>
-            <BaseButton size="sm" class="w-full" :loading="isExporting" @click="exportMembersExcel">
+            <BaseButton v-if="authStore.hasPermission('reports.export')" size="sm" class="w-full" :loading="isExporting" @click="exportMembersExcel">
               <Download class="w-4 h-4" />
               Export Excel
             </BaseButton>

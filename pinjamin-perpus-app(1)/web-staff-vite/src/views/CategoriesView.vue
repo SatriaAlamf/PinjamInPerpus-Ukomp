@@ -22,6 +22,9 @@ import {
 } from 'lucide-vue-next'
 import { format } from 'date-fns'
 import { id as localeId } from 'date-fns/locale'
+import { useAuthStore } from '@/stores/auth'
+
+const authStore = useAuthStore()
 
 // State
 const categories = ref<(Category & { books_count?: number })[]>([])
@@ -40,8 +43,30 @@ const deleteError = ref('')
 const formData = ref<CategoryFormData>({
   name: '',
   code: '',
-  description: ''
+  description: '',
+  icon: 'BookOpen',
+  color: '#3b82f6',
+  sort_order: 0
 })
+
+// Gambar mosaic kategori (dipakai Beranda aplikasi)
+const coverFile = ref<File | null>(null)
+const coverPreview = ref<string | null>(null)
+const removeCover = ref(false)
+
+const onCoverPicked = (event: Event) => {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0] || null
+  coverFile.value = file
+  removeCover.value = false
+  coverPreview.value = file ? URL.createObjectURL(file) : coverPreview.value
+}
+
+const clearCover = () => {
+  coverFile.value = null
+  coverPreview.value = null
+  removeCover.value = true
+}
 
 // Available icons (for display purposes)
 const iconOptions = [
@@ -105,21 +130,29 @@ const filteredCategories = computed(() => {
 })
 
 const columns = [
-  { key: 'icon', label: 'Ikon', width: '80px' },
+  { key: 'icon', label: 'Gambar', width: '96px' },
   { key: 'name', label: 'Nama Kategori', sortable: true },
-  { key: 'code', label: 'Kode' },
+  { key: 'sort_order', label: 'Urutan', width: '90px' },
   { key: 'description', label: 'Deskripsi' },
   { key: 'bookCount', label: 'Jumlah Buku', sortable: true },
   { key: 'actions', label: 'Aksi', width: '120px' }
 ]
 
 // Methods
-const getIconComponent = (index: number) => {
-  return iconOptions[index % iconOptions.length]?.component || BookOpen
+// Ikon & warna diambil dari data kategori (dapat diatur di form), bukan dari urutan.
+const getIconComponent = (category: { icon?: string; id?: number } | number) => {
+  const name = typeof category === 'number' ? undefined : category?.icon
+  const found = iconOptions.find((o) => o.value === name)
+  if (found) return found.component
+  const fallbackIndex = typeof category === 'number' ? category : category?.id || 0
+  return iconOptions[fallbackIndex % iconOptions.length]?.component || BookOpen
 }
 
-const getColor = (index: number) => {
-  return colorOptions[index % colorOptions.length]?.value || '#3b82f6'
+const getColor = (category: { color?: string; id?: number } | number) => {
+  const color = typeof category === 'number' ? undefined : category?.color
+  if (color) return color
+  const fallbackIndex = typeof category === 'number' ? category : category?.id || 0
+  return colorOptions[fallbackIndex % colorOptions.length]?.value || '#3b82f6'
 }
 
 const openAddModal = () => {
@@ -127,8 +160,14 @@ const openAddModal = () => {
   formData.value = {
     name: '',
     code: '',
-    description: ''
+    description: '',
+    icon: 'BookOpen',
+    color: '#3b82f6',
+    sort_order: 0
   }
+  coverFile.value = null
+  coverPreview.value = null
+  removeCover.value = false
   isFormModalOpen.value = true
 }
 
@@ -137,8 +176,14 @@ const openEditModal = (category: Category) => {
   formData.value = {
     name: category.name,
     code: category.code || '',
-    description: category.description || ''
+    description: category.description || '',
+    icon: category.icon || 'BookOpen',
+    color: category.color || '#3b82f6',
+    sort_order: category.sort_order ?? 0
   }
+  coverFile.value = null
+  coverPreview.value = category.cover_url || null
+  removeCover.value = false
   isFormModalOpen.value = true
 }
 
@@ -153,10 +198,12 @@ const handleSubmit = async () => {
   error.value = null
   
   try {
+    const coverPayload = { cover: coverFile.value, remove_cover: removeCover.value }
+
     if (editingCategory.value) {
-      await categoryService.updateCategory(editingCategory.value.id, formData.value)
+      await categoryService.updateCategory(editingCategory.value.id, formData.value, coverPayload)
     } else {
-      await categoryService.createCategory(formData.value)
+      await categoryService.createCategory(formData.value, coverPayload)
     }
     
     isFormModalOpen.value = false
@@ -204,7 +251,7 @@ const formatDate = (date: string) => {
         <BaseButton variant="ghost" @click="fetchCategories" :disabled="isLoading">
           <RefreshCw class="w-4 h-4" :class="{ 'animate-spin': isLoading }" />
         </BaseButton>
-        <BaseButton @click="openAddModal">
+        <BaseButton v-if="authStore.hasPermission('categories.create')" @click="openAddModal">
           <Plus class="w-4 h-4 mr-2" />
           Tambah Kategori
         </BaseButton>
@@ -272,24 +319,33 @@ const formatDate = (date: string) => {
         class="bg-white rounded-xl border border-gray-200 p-5 hover:shadow-md transition-shadow"
       >
         <div class="flex items-start justify-between mb-4">
-          <div 
-            class="p-3 rounded-xl"
-            :style="{ backgroundColor: getColor(index) + '20' }"
+          <div
+            class="w-14 h-10 rounded-lg overflow-hidden flex items-center justify-center"
+            :style="{ backgroundColor: getColor(category) + '20' }"
           >
-            <component 
-              :is="getIconComponent(index)" 
+            <img
+              v-if="category.cover_url"
+              :src="category.cover_url"
+              :alt="category.name"
+              class="w-full h-full object-cover"
+            />
+            <component
+              v-else
+              :is="getIconComponent(category)"
               class="w-6 h-6"
-              :style="{ color: getColor(index) }"
+              :style="{ color: getColor(category) }"
             />
           </div>
           <div class="flex gap-1">
             <button 
+              v-if="authStore.hasPermission('categories.update')"
               @click="openEditModal(category)"
               class="p-2 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
             >
               <Edit class="w-4 h-4" />
             </button>
             <button 
+              v-if="authStore.hasPermission('categories.delete')"
               @click="openDeleteDialog(category)"
               class="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
             >
@@ -334,23 +390,34 @@ const formatDate = (date: string) => {
         :loading="isLoading"
       >
         <template #icon="{ row }">
-          <div 
-            class="p-2 rounded-lg w-fit"
-            :style="{ backgroundColor: getColor(row.id) + '20' }"
+          <div
+            class="w-14 h-10 rounded-lg overflow-hidden flex items-center justify-center"
+            :style="{ backgroundColor: getColor(row) + '20' }"
           >
-            <component 
-              :is="getIconComponent(row.id)" 
+            <img
+              v-if="row.cover_url"
+              :src="row.cover_url"
+              :alt="row.name"
+              class="w-full h-full object-cover"
+            />
+            <component
+              v-else
+              :is="getIconComponent(row)"
               class="w-5 h-5"
-              :style="{ color: getColor(row.id) }"
+              :style="{ color: getColor(row) }"
             />
           </div>
+        </template>
+
+        <template #sort_order="{ row }">
+          <span class="text-sm text-gray-600">{{ row.sort_order ?? 0 }}</span>
         </template>
         
         <template #name="{ row }">
           <div class="flex items-center gap-2">
-            <div 
+            <div
               class="w-3 h-3 rounded-full"
-              :style="{ backgroundColor: getColor(row.id) }"
+              :style="{ backgroundColor: getColor(row) }"
             />
             <span class="font-medium text-gray-900">{{ row.name }}</span>
           </div>
@@ -373,6 +440,7 @@ const formatDate = (date: string) => {
         <template #actions="{ row }">
           <div class="flex items-center gap-1">
             <button 
+              v-if="authStore.hasPermission('categories.update')"
               @click="openEditModal(row)"
               class="p-2 text-gray-400 hover:text-primary-600 hover:bg-primary-50 rounded-lg transition-colors"
               title="Edit"
@@ -380,6 +448,7 @@ const formatDate = (date: string) => {
               <Edit class="w-4 h-4" />
             </button>
             <button 
+              v-if="authStore.hasPermission('categories.delete')"
               @click="openDeleteDialog(row)"
               class="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
               title="Hapus"
@@ -422,6 +491,69 @@ const formatDate = (date: string) => {
             class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
             placeholder="Deskripsi singkat kategori..."
           ></textarea>
+        </div>
+
+        <!-- Tampilan pada Beranda aplikasi -->
+        <div class="pt-2 border-t border-gray-100">
+          <p class="text-sm font-semibold text-gray-900 mb-1">Tampilan di Beranda aplikasi</p>
+          <p class="text-xs text-gray-500 mb-3">
+            Gambar ini dipakai pada grid kategori. Bila kosong, aplikasi memakai ikon dan warna di bawah.
+          </p>
+
+          <div class="flex items-start gap-3">
+            <div class="w-24 h-20 rounded-xl overflow-hidden bg-gray-100 flex items-center justify-center flex-none">
+              <img v-if="coverPreview" :src="coverPreview" alt="Pratinjau" class="w-full h-full object-cover" />
+              <component v-else :is="getIconComponent(formData)" class="w-8 h-8 text-gray-400" />
+            </div>
+            <div class="flex flex-col gap-2">
+              <label class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary-50 text-primary-700 text-sm font-medium cursor-pointer hover:bg-primary-100">
+                Pilih gambar
+                <input type="file" accept="image/png,image/jpeg,image/webp" class="hidden" @change="onCoverPicked" />
+              </label>
+              <button
+                v-if="coverPreview"
+                type="button"
+                class="text-xs text-red-600 hover:underline text-left"
+                @click="clearCover"
+              >
+                Hapus gambar
+              </button>
+              <span class="text-xs text-gray-400">PNG/JPG/WebP, maks 2 MB</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-4 mt-4">
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-2">Ikon (bila tanpa gambar)</label>
+              <select
+                v-model="formData.icon"
+                class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+              >
+                <option v-for="opt in iconOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-sm font-medium text-gray-700 mb-2">Warna aksen</label>
+              <select
+                v-model="formData.color"
+                class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+              >
+                <option v-for="opt in colorOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="mt-4">
+            <label class="block text-sm font-medium text-gray-700 mb-2">Urutan tampil</label>
+            <input
+              v-model.number="formData.sort_order"
+              type="number"
+              min="0"
+              max="9999"
+              class="w-full px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
+            />
+            <p class="text-xs text-gray-500 mt-1">Angka kecil tampil lebih dulu pada grid Beranda.</p>
+          </div>
         </div>
 
         <div class="flex justify-end gap-3 pt-4">

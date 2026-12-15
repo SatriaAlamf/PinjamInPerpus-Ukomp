@@ -57,7 +57,7 @@ class ExtensionRequestController extends Controller
         $borrowing = Borrowing::findOrFail($request->borrowing_id);
 
         // Validations
-        if (!in_array($borrowing->status, ['active'])) {
+        if (! in_array($borrowing->status, ['active'])) {
             return $this->errorResponse('Hanya peminjaman aktif yang dapat diperpanjang', 422);
         }
 
@@ -143,7 +143,7 @@ class ExtensionRequestController extends Controller
         ]);
 
         // Use custom date if provided, otherwise use requested date
-        $newDueDate = $request->has('new_due_date') 
+        $newDueDate = $request->has('new_due_date')
             ? Carbon::parse($request->new_due_date)
             : $extensionRequest->new_due_date;
 
@@ -166,7 +166,7 @@ class ExtensionRequestController extends Controller
         Notification::createForMember(
             $extensionRequest->borrowing->member_id,
             'Perpanjangan Disetujui',
-            "Perpanjangan buku \"{$extensionRequest->borrowing->book->title}\" disetujui. Tanggal pengembalian baru: " . $newDueDate->format('d M Y'),
+            "Perpanjangan buku \"{$extensionRequest->borrowing->book->title}\" disetujui. Tanggal pengembalian baru: ".$newDueDate->format('d M Y'),
             'loan'
         );
 
@@ -216,8 +216,8 @@ class ExtensionRequestController extends Controller
             'borrowing.member:id,member_id,name',
             'borrowing.book:id,title,author',
         ])
-        ->pending()
-        ->orderBy('created_at', 'desc');
+            ->pending()
+            ->orderBy('created_at', 'desc');
 
         $perPage = $request->get('per_page', 15);
         $requests = $query->paginate($perPage);

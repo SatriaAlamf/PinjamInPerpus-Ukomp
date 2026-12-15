@@ -5,11 +5,13 @@ import { BaseBadge, BaseButton, BaseCard, BaseInput, BaseSelect } from '@/compon
 import { bookService, categoryService, mediaService } from '@/services'
 import type { BookFormData } from '@/services/bookService'
 import { resolveMediaUrl } from '@/services/mediaService'
+import { useAuthStore } from '@/stores/auth'
 import type { Category } from '@/types'
 import { ArrowLeft, Save, Upload, Smartphone, RefreshCw, ExternalLink } from 'lucide-vue-next'
 
 const route = useRoute()
 const router = useRouter()
+const authStore = useAuthStore()
 
 const bookId = computed(() => Number(route.params.id))
 
@@ -93,6 +95,8 @@ const loadBook = async () => {
 }
 
 const loadStorageCovers = async () => {
+  // `GET /media/assets` butuh `media.view`.
+  if (!authStore.hasPermission('media.view')) return
   try {
     const response = await mediaService.getAssets({
       folder: 'library-media/books/covers',

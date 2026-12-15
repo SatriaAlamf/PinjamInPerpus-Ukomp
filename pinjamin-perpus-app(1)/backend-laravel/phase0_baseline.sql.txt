@@ -1,0 +1,28 @@
+== BASELINE FASE 0 — Blueprint Eksemplar v1.0 ==
+Tanggal: (lihat file timestamp)
+
+[1] Distribusi book_copies (status x kondisi x label)
+pending_label / good / pending   = 45
+pending_label / good / printed   = 20
+available     / good / applied   = 1
+on_loan        / good / applied   = 1
+TOTAL                              = 67
+=> Tidak ada excellent/fair/poor/damaged, tidak ada lost/retired/maintenance.
+
+[2] Populasi tabel
+books=15, book_copies=67, borrowings=1 (1 aktif, 0 pending, 1 terikat copy),
+copy_maintenance=0, inspection_sessions=0, copy_inspections=0,
+book_copy_events=93, locations=2
+
+[3] Cek anomali (semua NOL — data bersih)
+- pending_label dengan pinjaman aktif : 0
+- available + damaged                  : 0
+- on_loan tanpa transaksi aktif        : 0
+
+[4] Drift stok (books.stock vs copies aktif): TIDAK ADA (0 judul drift)
+
+[5] Implikasi migrasi
+- Pemetaan kondisi 5->3 tidak mengubah satu baris pun (semua 'good' -> 'good').
+- 65 unit pending_label perlu evaluasi kasus (45 pending + 20 printed).
+- 1 unit on_loan terikat 1 transaksi aktif — harus tetap on_loan setelah migrasi.
+- 1 unit available (applied) -> tetap available.

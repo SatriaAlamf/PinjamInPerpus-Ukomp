@@ -6,6 +6,20 @@ import com.pinjaminperpus.mobile_android.data.remote.response.*
 import kotlinx.coroutines.flow.Flow
 
 /**
+ * Custom exception for unverified user attempting login
+ */
+open class AuthException(message: String) : Exception(message)
+class EmailVerificationRequiredException(val email: String, message: String) : AuthException(message)
+
+/**
+ * Server meminta / menolak Cloudflare Turnstile.
+ *
+ * captchaCode: captcha_required | captcha_invalid | captcha_unavailable |
+ *              captcha_hostname_mismatch | captcha_action_mismatch
+ */
+class CaptchaException(val captchaCode: String, message: String?) : AuthException(message ?: "Verifikasi keamanan diperlukan.")
+
+/**
  * Auth Repository - handles auth business logic
  * Equivalent to web-staff authService.ts + auth.ts store combined
  * Mediates between API service and local storage
@@ -31,6 +45,8 @@ class AuthRepository(
     // ==================== MEMBER DATA FLOWS ====================
 
     fun getMemberId(): Flow<Int?> = authPreferences.getMemberId()
+    fun getUserId(): Flow<Int?> = authPreferences.getUserId()
+    fun getUserRole(): Flow<String?> = authPreferences.getUserRole()
     fun getMemberName(): Flow<String?> = authPreferences.getMemberName()
     fun getMemberEmail(): Flow<String?> = authPreferences.getMemberEmail()
     fun getMemberCode(): Flow<String?> = authPreferences.getMemberCode()
@@ -42,52 +58,124 @@ class AuthRepository(
     fun getAccountType(): Flow<String?> = authPreferences.getAccountType()
     fun canUseMemberFeatures(): Flow<Boolean> = authPreferences.canUseMemberFeatures()
 
+    // ==================== AUTH PERSISTENCE HELPER ====================
+
+    private suspend fun saveAuthResponse(loginData: LoginResponse) {
+        authPreferences.saveAuthToken(loginData.token)
+
+        val user = loginData.user
+        val member = loginData.profile ?: loginData.member
+
+        authPreferences.saveMemberData(
+            id = member?.id ?: (user?.id ?: 0),
+            memberCode = member?.memberId,
+            name = user?.name ?: (member?.name ?: ""),
+            email = user?.email ?: (member?.email ?: ""),
+            phone = user?.phone ?: member?.phone,
+            address = member?.address,
+            type = member?.type,
+            status = user?.status ?: member?.status,
+            accountType = member?.accountType ?: user?.role,
+            canUseMemberFeatures = member?.canUseMemberFeatures ?: false,
+            photo = user?.photo ?: member?.photo,
+            fines = member?.fines ?: 0,
+            userId = user?.id ?: member?.userId,
+            role = user?.role ?: member?.role
+        )
+    }
+
     // ==================== LOGIN ====================
 
     /**
-     * Login member
-     * Equivalent to web-staff authService.login(credentials)
-     * 1. Calls POST /api/member/login
-     * 2. Stores token as auth_token
-     * 3. Stores member data
+     * Login central user (Email + Password)
      */
-    suspend fun login(email: String, password: String): Result<LoginResponse> {
+    suspend fun login(
+        email: String,
+        password: String,
+        turnstileToken: String? = null
+    ): Result<LoginResponse> {
         return try {
-            val response = apiService.login(
-                mapOf("email" to email, "password" to password)
-            )
+            val body = buildMap {
+                put("email", email)
+                put("password", password)
+                if (!turnstileToken.isNullOrBlank()) {
+                    put("cf-turnstile-response", turnstileToken)
+                }
+            }
+
+            val response = apiService.login(body)
 
             if (response.isSuccessful) {
                 val body = response.body()
                 if (body != null && body.success && body.data != null) {
                     val loginData = body.data
-
-                    // Save token - equivalent to localStorage.setItem('auth_token', token)
-                    authPreferences.saveAuthToken(loginData.token)
-
-                    // Save member data - equivalent to localStorage.setItem('user', JSON.stringify(user))
-                    val member = loginData.member
-                    authPreferences.saveMemberData(
-                        id = member.id,
-                        memberCode = member.memberId,
-                        name = member.name,
-                        email = member.email,
-                        phone = member.phone,
-                        address = member.address,
-                        type = member.type,
-                        status = member.status,
-                        accountType = member.accountType,
-                        canUseMemberFeatures = member.canUseMemberFeatures,
-                        photo = member.photo,
-                        fines = member.fines
-                    )
-
+                    saveAuthResponse(loginData)
                     Result.success(loginData)
                 } else {
                     Result.failure(Exception(body?.message ?: "Login gagal"))
                 }
             } else {
-                // Parse error body for message
+                if (response.code() == 403) {
+                    val errorBodyStr = response.errorBody()?.string()
+                    if (errorBodyStr != null) {
+                        try {
+                            val json = com.google.gson.JsonParser.parseString(errorBodyStr).asJsonObject
+                            val isVerified = if (json.has("email_verified")) json.get("email_verified").asBoolean else true
+                            if (!isVerified) {
+                                val dataObj = if (json.has("data") && json.get("data").isJsonObject) json.getAsJsonObject("data") else null
+                                val targetEmail = dataObj?.get("email")?.asString ?: email
+                                val msg = if (json.has("message")) json.get("message").asString else "Email belum diverifikasi"
+                                return Result.failure(EmailVerificationRequiredException(targetEmail, msg))
+                            }
+                        } catch (e: Exception) {
+                            if (e is EmailVerificationRequiredException) throw e
+                        }
+                    }
+                }
+
+                val errorMessage = parseErrorMessage(response)
+                captchaFailureOrNull(response)?.let { return Result.failure(it) }
+                Result.failure(Exception(errorMessage))
+            }
+        } catch (e: EmailVerificationRequiredException) {
+            Result.failure(e)
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server. Periksa koneksi internet Anda."))
+        }
+    }
+
+    // ==================== REGISTER (CENTRAL) ====================
+
+    /**
+     * Register new central user
+     */
+    suspend fun registerUser(
+        name: String,
+        email: String,
+        password: String,
+        passwordConfirmation: String,
+        turnstileToken: String? = null
+    ): Result<String> {
+        return try {
+            val request = RegisterUserRequest(
+                name = name,
+                email = email,
+                password = password,
+                passwordConfirmation = passwordConfirmation,
+                turnstileToken = turnstileToken?.takeIf { it.isNotBlank() }
+            )
+
+            val response = apiService.registerUser(request)
+
+            if (response.isSuccessful) {
+                val body = response.body()
+                if (body != null && body.success) {
+                    Result.success(email)
+                } else {
+                    Result.failure(Exception(body?.message ?: "Pendaftaran akun gagal"))
+                }
+            } else {
+                captchaFailureOrNull(response)?.let { return Result.failure(it) }
                 val errorMessage = parseErrorMessage(response)
                 Result.failure(Exception(errorMessage))
             }
@@ -96,12 +184,126 @@ class AuthRepository(
         }
     }
 
-    // ==================== REGISTER ====================
+    // ==================== EMAIL VERIFICATION ====================
 
     /**
-     * Register new member
-     * Equivalent to web-staff - POST /api/member/register
+     * Verify email via 6-digit OTP
      */
+    suspend fun verifyEmail(email: String, otp: String): Result<LoginResponse> {
+        return try {
+            val response = apiService.verifyEmail(VerifyEmailRequest(email, otp))
+
+            if (response.isSuccessful) {
+                val body = response.body()
+                if (body != null && body.success && body.data != null) {
+                    val loginData = body.data
+                    saveAuthResponse(loginData)
+                    Result.success(loginData)
+                } else {
+                    Result.failure(Exception(body?.message ?: "Verifikasi email gagal"))
+                }
+            } else {
+                val errorMessage = parseErrorMessage(response)
+                Result.failure(Exception(errorMessage))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server. Periksa koneksi internet Anda."))
+        }
+    }
+
+    /**
+     * Resend email verification OTP
+     */
+    suspend fun resendVerificationOtp(email: String): Result<Unit> {
+        return try {
+            val response = apiService.resendVerificationOtp(ResendOtpRequest(email))
+
+            if (response.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                val errorMessage = parseErrorMessage(response)
+                Result.failure(Exception(errorMessage))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server. Periksa koneksi internet Anda."))
+        }
+    }
+
+    // ==================== PASSWORD RECOVERY ====================
+
+    /**
+     * Request OTP for password reset
+     */
+    suspend fun forgotPassword(email: String): Result<String> {
+        return try {
+            val response = apiService.forgotPassword(ForgotPasswordRequest(email))
+
+            if (response.isSuccessful) {
+                Result.success(email)
+            } else {
+                val errorMessage = parseErrorMessage(response)
+                Result.failure(Exception(errorMessage))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server. Periksa koneksi internet Anda."))
+        }
+    }
+
+    /**
+     * Verify password reset OTP to receive reset_token
+     */
+    suspend fun verifyResetOtp(email: String, otp: String): Result<String> {
+        return try {
+            val response = apiService.verifyResetOtp(VerifyResetOtpRequest(email, otp))
+
+            if (response.isSuccessful) {
+                val body = response.body()
+                if (body != null && body.success && body.data != null) {
+                    Result.success(body.data.resetToken)
+                } else {
+                    Result.failure(Exception(body?.message ?: "Verifikasi OTP reset gagal"))
+                }
+            } else {
+                val errorMessage = parseErrorMessage(response)
+                Result.failure(Exception(errorMessage))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server. Periksa koneksi internet Anda."))
+        }
+    }
+
+    /**
+     * Submit new password with reset token
+     */
+    suspend fun resetPassword(
+        email: String,
+        resetToken: String,
+        password: String,
+        passwordConfirmation: String
+    ): Result<Unit> {
+        return try {
+            val request = ResetPasswordRequest(
+                email = email,
+                resetToken = resetToken,
+                password = password,
+                passwordConfirmation = passwordConfirmation
+            )
+
+            val response = apiService.resetPassword(request)
+
+            if (response.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                val errorMessage = parseErrorMessage(response)
+                Result.failure(Exception(errorMessage))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server. Periksa koneksi internet Anda."))
+        }
+    }
+
+    // ==================== LEGACY REGISTER (MEMBERSHIP) ====================
+
     suspend fun register(
         name: String,
         email: String,
@@ -138,6 +340,8 @@ class AuthRepository(
         }
     }
 
+    // ==================== GOOGLE AUTH ====================
+
     suspend fun loginWithGoogle(idToken: String): Result<LoginResponse> {
         return try {
             val response = apiService.googleAuth(GoogleAuthRequest(idToken))
@@ -146,25 +350,7 @@ class AuthRepository(
                 val body = response.body()
                 if (body != null && body.success && body.data != null) {
                     val loginData = body.data
-
-                    authPreferences.saveAuthToken(loginData.token)
-
-                    val member = loginData.member
-                    authPreferences.saveMemberData(
-                        id = member.id,
-                        memberCode = member.memberId,
-                        name = member.name,
-                        email = member.email,
-                        phone = member.phone,
-                        address = member.address,
-                        type = member.type,
-                        status = member.status,
-                        accountType = member.accountType,
-                        canUseMemberFeatures = member.canUseMemberFeatures,
-                        photo = member.photo,
-                        fines = member.fines
-                    )
-
+                    saveAuthResponse(loginData)
                     Result.success(loginData)
                 } else {
                     Result.failure(Exception(body?.message ?: "Login Google gagal"))
@@ -339,18 +525,50 @@ class AuthRepository(
     }
 
     suspend fun requestMembership(
+        membershipTypeId: Int,
+        fullName: String,
         phone: String,
         address: String,
-        type: String,
-        identityCard: String? = null
+        nik: String?,
+        identityType: String,
+        identityNumber: String? = null,
+        nisn: String? = null,
+        institutionName: String? = null,
+        dateOfBirth: String? = null,
+        gender: String? = null,
+        provinceCode: String? = null,
+        provinceName: String? = null,
+        cityCode: String? = null,
+        cityName: String? = null,
+        districtCode: String? = null,
+        districtName: String? = null,
+        villageCode: String? = null,
+        villageName: String? = null,
+        postalCode: String? = null
     ): Result<MembershipRequestResponse> {
         return try {
             val response = apiService.requestMembership(
                 MembershipRequest(
+                    membershipTypeId = membershipTypeId,
+                    fullName = fullName,
                     phone = phone,
                     address = address,
-                    type = type,
-                    identityCard = identityCard
+                    nik = nik,
+                    identityType = identityType,
+                    identityNumber = identityNumber,
+                    nisn = nisn,
+                    institutionName = institutionName,
+                    dateOfBirth = dateOfBirth,
+                    gender = gender,
+                    provinceCode = provinceCode,
+                    provinceName = provinceName,
+                    cityCode = cityCode,
+                    cityName = cityName,
+                    districtCode = districtCode,
+                    districtName = districtName,
+                    villageCode = villageCode,
+                    villageName = villageName,
+                    postalCode = postalCode
                 )
             )
 
@@ -365,6 +583,38 @@ class AuthRepository(
             } else {
                 val errorMessage = parseErrorMessage(response)
                 Result.failure(Exception(errorMessage))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server. Periksa koneksi internet Anda."))
+        }
+    }
+
+    suspend fun getMembershipTypes(): Result<List<MembershipTypeItem>> {
+        return try {
+            val response = apiService.getMembershipTypes()
+            val body = response.body()
+            if (response.isSuccessful && body?.success == true && body.data != null) {
+                Result.success(body.data)
+            } else {
+                Result.failure(Exception(body?.message ?: "Gagal memuat tipe keanggotaan"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server. Periksa koneksi internet Anda."))
+        }
+    }
+
+    /**
+     * Status pengajuan keanggotaan terakhir milik akun yang login.
+     * `null` berarti belum pernah mengajukan.
+     */
+    suspend fun getMembershipApplicationStatus(): Result<MembershipApplicationStatus?> {
+        return try {
+            val response = apiService.getMembershipStatus()
+            val body = response.body()
+            if (response.isSuccessful && body?.success == true) {
+                Result.success(body.data)
+            } else {
+                Result.failure(Exception(body?.message ?: "Gagal memuat status keanggotaan"))
             }
         } catch (e: Exception) {
             Result.failure(Exception("Tidak dapat terhubung ke server. Periksa koneksi internet Anda."))
@@ -389,5 +639,29 @@ class AuthRepository(
         } catch (e: Exception) {
             "Terjadi kesalahan (${response.code()})"
         }
+    }
+
+    /**
+     * Ambil field `code` dari body error (captcha_required, dsb).
+     * Respons error Turnstile memakai bentuk { success:false, code, message }.
+     */
+    private fun <T> parseErrorCode(response: retrofit2.Response<T>): String? {
+        return try {
+            val errorBody = response.errorBody()?.string() ?: return null
+            val json = com.google.gson.JsonParser.parseString(errorBody).asJsonObject
+            json.get("code")?.takeIf { !it.isJsonNull }?.asString
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Bila server meminta/menolak CAPTCHA, kembalikan CaptchaException.
+     * null berarti error ini bukan soal CAPTCHA.
+     */
+    private fun <T> captchaFailureOrNull(response: retrofit2.Response<T>): CaptchaException? {
+        val code = parseErrorCode(response) ?: return null
+        if (!code.startsWith("captcha_")) return null
+        return CaptchaException(code, parseErrorMessage(response))
     }
 }

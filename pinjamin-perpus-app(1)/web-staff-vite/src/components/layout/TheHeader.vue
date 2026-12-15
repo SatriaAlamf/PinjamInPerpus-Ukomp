@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { useMockStore } from '@/stores/mockData'
 import { useNotificationStore } from '@/stores/notification'
+import StaffNotificationBell from '@/components/layout/StaffNotificationBell.vue'
 import { Bell, Search, ChevronDown, User, LogOut, Settings, BellRing, Clock, CheckCircle, AlertTriangle, Info, BookOpen, DollarSign, UserCheck, UserX, Calendar, CalendarX, Sparkles, Tag, Megaphone, BookCheck, Banknote, ShieldAlert } from 'lucide-vue-next'
 
 const route = useRoute()
@@ -16,10 +17,16 @@ const isProfileOpen = ref(false)
 const isNotifOpen = ref(false)
 const searchQuery = ref('')
 
+// Bell + dropdown hanya untuk yang berhak; jangan memicu 403 di semua halaman.
+const canViewNotifications = computed(() => authStore.hasPermission('notifications.view'))
+
 onMounted(() => {
+  if (!canViewNotifications.value) return
   notificationStore.fetchStats()
   notificationStore.fetchNotifications()
 })
+
+const roleLabel = computed(() => authStore.access?.role?.name ?? authStore.staff?.role ?? 'Staff')
 
 const unreadCount = computed(() => notificationStore.stats?.unread ?? 0)
 const recentNotifs = computed(() => notificationStore.notifications.slice(0, 5))
@@ -135,8 +142,11 @@ const getNotifIconColor = (type?: string) => {
           />
         </div>
 
+        <!-- Notifikasi operasional staff (staff_notifications) -->
+        <StaffNotificationBell />
+
         <!-- Notifications -->
-        <div class="relative">
+        <div v-if="canViewNotifications" class="relative">
           <button @click="isNotifOpen = !isNotifOpen" class="relative p-2 rounded-lg hover:bg-gray-100 transition-colors">
             <component :is="unreadCount > 0 ? BellRing : Bell" :class="['w-5 h-5', unreadCount > 0 ? 'text-primary-600 animate-pulse' : 'text-gray-600']" />
             <span
@@ -227,7 +237,7 @@ const getNotifIconColor = (type?: string) => {
             />
             <div class="hidden sm:block text-left">
               <p class="text-sm font-medium text-gray-900">{{ authStore.staff?.name || 'Staff' }}</p>
-              <p class="text-xs text-gray-500">{{ authStore.staff?.role || 'Staff' }}</p>
+              <p class="text-xs text-gray-500">{{ roleLabel }}</p>
             </div>
             <ChevronDown :class="['w-4 h-4 text-gray-500 transition-transform', isProfileOpen ? 'rotate-180' : '']" />
           </button>

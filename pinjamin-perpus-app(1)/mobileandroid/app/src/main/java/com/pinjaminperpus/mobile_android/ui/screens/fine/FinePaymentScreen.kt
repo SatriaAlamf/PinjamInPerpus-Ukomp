@@ -1,5 +1,7 @@
 package com.pinjaminperpus.mobile_android.ui.screens.fine
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,8 +87,22 @@ fun FinePaymentScreen(
     val successMessage by borrowingViewModel.successMessage.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
 
     var selectedFineIds by rememberSaveable { mutableStateOf(setOf<Int>()) }
+
+    /**
+     * Tautan Snap yang sedang menunggu dibayar. Disimpan agar petugas/anggota
+     * tetap bisa membukanya manual bila intent browser gagal atau tertutup.
+     */
+    var pendingPaymentUrl by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val openPaymentPage: (String) -> Unit = { url ->
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
+            .onFailure { pendingPaymentUrl = url }
+    }
 
     val payableFines = fineCases.filter { it.outstandingAmount > 0 }
     val totalOutstanding = payableFines.sumOf { it.outstandingAmount }
@@ -126,9 +143,15 @@ fun FinePaymentScreen(
 
     LaunchedEffect(paymentRedirectUrl) {
         paymentRedirectUrl?.let { url ->
-            uriHandler.openUri(url)
+            pendingPaymentUrl = url
+            openPaymentPage(url)
             borrowingViewModel.consumePaymentRedirectUrl()
         }
+    }
+
+    // Tagihan habis (lunas) → banner tautan pembayaran tidak diperlukan lagi.
+    LaunchedEffect(payableFines.size) {
+        if (payableFines.isEmpty()) pendingPaymentUrl = null
     }
 
     Scaffold(
@@ -160,6 +183,45 @@ fun FinePaymentScreen(
 
                 IconButton(onClick = onOpenPaymentHistory) {
                     Icon(Icons.Default.History, contentDescription = "Riwayat Pembayaran")
+                }
+            }
+
+            pendingPaymentUrl?.let { url ->
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = Warning.copy(alpha = 0.12f))
+                ) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(
+                            "Selesaikan pembayaran di halaman Midtrans",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "Bila halaman pembayaran tidak terbuka otomatis, tekan tombol di bawah.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                onClick = { openPaymentPage(url) },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = Primary)
+                            ) {
+                                Text("Buka halaman pembayaran")
+                            }
+                            OutlinedButton(
+                                onClick = { pendingPaymentUrl = null },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Nanti")
+                            }
+                        }
+                    }
                 }
             }
 

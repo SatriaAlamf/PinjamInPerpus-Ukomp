@@ -45,6 +45,13 @@ class BookRepository(
         query: String,
         categoryId: Int? = null,
         available: Boolean? = null,
+        language: String? = null,
+        yearFrom: Int? = null,
+        yearTo: Int? = null,
+        pagesMin: Int? = null,
+        pagesMax: Int? = null,
+        author: String? = null,
+        publisher: String? = null,
         sortBy: String? = null,
         sortOrder: String? = null,
         perPage: Int? = 20,
@@ -55,6 +62,13 @@ class BookRepository(
                 query = query,
                 categoryId = categoryId,
                 available = available,
+                language = language,
+                yearFrom = yearFrom,
+                yearTo = yearTo,
+                pagesMin = pagesMin,
+                pagesMax = pagesMax,
+                author = author,
+                publisher = publisher,
                 sortBy = sortBy,
                 sortOrder = sortOrder,
                 perPage = perPage,
@@ -69,6 +83,56 @@ class BookRepository(
                 }
             } else {
                 Result.failure(Exception("Gagal mencari buku: ${response.code()}"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server"))
+        }
+    }
+
+    /**
+     * Seluruh katalog dengan filter + paginasi (`GET mobile/catalog/books`).
+     * Dipakai mode hasil Katalog dan rak Discovery.
+     */
+    suspend fun getAllBooks(
+        categoryId: Int? = null,
+        available: Boolean? = null,
+        language: String? = null,
+        yearFrom: Int? = null,
+        yearTo: Int? = null,
+        pagesMin: Int? = null,
+        pagesMax: Int? = null,
+        author: String? = null,
+        publisher: String? = null,
+        sortBy: String? = null,
+        sortOrder: String? = null,
+        perPage: Int? = 20,
+        page: Int? = 1
+    ): Result<Pair<List<BookResponse>, PaginationInfo?>> {
+        return try {
+            val response = apiService.getAllBooks(
+                categoryId = categoryId,
+                available = available,
+                language = language,
+                yearFrom = yearFrom,
+                yearTo = yearTo,
+                pagesMin = pagesMin,
+                pagesMax = pagesMax,
+                author = author,
+                publisher = publisher,
+                sortBy = sortBy,
+                sortOrder = sortOrder,
+                perPage = perPage,
+                page = page
+            )
+            if (response.isSuccessful) {
+                val body = response.body()
+                if (body != null && body.success) {
+                    Result.success(Pair(body.data ?: emptyList(), body.pagination))
+                } else {
+                    Result.failure(Exception(body?.message ?: "Gagal memuat buku"))
+                }
+            } else {
+                Result.failure(Exception("Gagal memuat buku: ${response.code()}"))
             }
         } catch (e: Exception) {
             Result.failure(Exception("Tidak dapat terhubung ke server"))
@@ -224,69 +288,101 @@ class BookRepository(
         }
     }
 
+    // ==================== RATINGS (SPLIT, P0) ====================
+    // ANTICIPATED endpoints — server not yet implemented; failures surface as plain errors.
+
     /**
-     * Get all reviews for a book (paginated)
-     * Equivalent to web-staff: reviewService.getReviews({book_id})
+     * Get rating summary + own rating
      */
-    suspend fun getBookReviews(
+    suspend fun getBookRatings(bookId: Int): Result<BookRatingsResponse> {
+        return try {
+            val response = apiService.getBookRatings(bookId)
+            if (response.isSuccessful) {
+                val body = response.body()
+                if (body != null && body.success && body.data != null) {
+                    Result.success(body.data)
+                } else {
+                    Result.failure(Exception(body?.message ?: "Gagal memuat rating"))
+                }
+            } else {
+                Result.failure(Exception("Gagal memuat rating: ${response.code()}"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server"))
+        }
+    }
+
+    /**
+     * Save or update own rating (1-5)
+     */
+    suspend fun saveRating(bookId: Int, rating: Int): Result<BookRatingResponse> {
+        return try {
+            val response = apiService.saveRating(bookId, SaveRatingRequest(rating = rating))
+            if (response.isSuccessful) {
+                val body = response.body()
+                if (body != null && body.success && body.data != null) {
+                    Result.success(body.data)
+                } else {
+                    Result.failure(Exception(body?.message ?: "Gagal menyimpan rating"))
+                }
+            } else {
+                val errorMsg = when (response.code()) {
+                    401 -> "Silakan login terlebih dahulu"
+                    403 -> "Hanya member aktif yang dapat memberi rating"
+                    404 -> "Fitur rating belum tersedia di server"
+                    else -> "Gagal menyimpan rating"
+                }
+                Result.failure(Exception(errorMsg))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server"))
+        }
+    }
+
+    /**
+     * Delete own rating
+     */
+    suspend fun deleteRating(bookId: Int): Result<Unit> {
+        return try {
+            val response = apiService.deleteRating(bookId)
+            if (response.isSuccessful) {
+                Result.success(Unit)
+            } else {
+                val errorMsg = when (response.code()) {
+                    404 -> "Fitur rating belum tersedia di server"
+                    else -> "Gagal menghapus rating"
+                }
+                Result.failure(Exception(errorMsg))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server"))
+        }
+    }
+
+    // ==================== COMMENTS (SPLIT, P0) ====================
+    // ANTICIPATED endpoints — server not yet implemented; failures surface as plain errors.
+
+    /**
+     * List comments for a book (paginated)
+     */
+    suspend fun getBookComments(
         bookId: Int,
-        rating: Int? = null,
-        sortBy: String? = null,
-        sortOrder: String? = null,
         perPage: Int? = 10,
         page: Int? = 1
-    ): Result<Pair<List<ReviewResponse>, PaginationInfo?>> {
+    ): Result<Pair<List<CommentResponse>, PaginationInfo?>> {
         return try {
-            val response = apiService.getBookReviews(
-                bookId = bookId,
-                rating = rating,
-                sortBy = sortBy,
-                sortOrder = sortOrder,
-                perPage = perPage,
-                page = page
-            )
+            val response = apiService.getBookComments(bookId, perPage = perPage, page = page)
             if (response.isSuccessful) {
                 val body = response.body()
                 if (body != null && body.success) {
                     Result.success(Pair(body.data ?: emptyList(), body.pagination))
                 } else {
-                    Result.failure(Exception(body?.message ?: "Gagal memuat ulasan"))
-                }
-            } else {
-                Result.failure(Exception("Gagal memuat ulasan: ${response.code()}"))
-            }
-        } catch (e: Exception) {
-            Result.failure(Exception("Tidak dapat terhubung ke server"))
-        }
-    }
-
-    // ==================== REVIEWS ====================
-
-    /**
-     * Submit a new review
-     * Equivalent to web-staff: reviewService (POST)
-     */
-    suspend fun submitReview(
-        bookId: Int,
-        rating: Int,
-        comment: String
-    ): Result<ReviewResponse> {
-        return try {
-            val response = apiService.submitReview(
-                ReviewRequest(bookId = bookId, rating = rating, comment = comment)
-            )
-            if (response.isSuccessful) {
-                val body = response.body()
-                if (body != null && body.success && body.data != null) {
-                    Result.success(body.data)
-                } else {
-                    Result.failure(Exception(body?.message ?: "Gagal mengirim ulasan"))
+                    Result.failure(Exception(body?.message ?: "Gagal memuat komentar"))
                 }
             } else {
                 val errorMsg = when (response.code()) {
-                    422 -> "Anda sudah memberikan ulasan atau belum meminjam buku ini"
-                    401 -> "Silakan login terlebih dahulu"
-                    else -> "Gagal mengirim ulasan"
+                    404 -> "Fitur komentar belum tersedia di server"
+                    else -> "Gagal memuat komentar: ${response.code()}"
                 }
                 Result.failure(Exception(errorMsg))
             }
@@ -296,27 +392,26 @@ class BookRepository(
     }
 
     /**
-     * Update existing review
+     * Create a comment on a book
      */
-    suspend fun updateReview(
-        reviewId: Int,
-        rating: Int? = null,
-        comment: String? = null
-    ): Result<ReviewResponse> {
+    suspend fun createComment(bookId: Int, comment: String): Result<CommentResponse> {
         return try {
-            val response = apiService.updateReview(
-                reviewId = reviewId,
-                body = ReviewUpdateRequest(rating = rating, comment = comment)
-            )
+            val response = apiService.createComment(bookId, CreateCommentRequest(comment = comment))
             if (response.isSuccessful) {
                 val body = response.body()
                 if (body != null && body.success && body.data != null) {
                     Result.success(body.data)
                 } else {
-                    Result.failure(Exception(body?.message ?: "Gagal mengubah ulasan"))
+                    Result.failure(Exception(body?.message ?: "Gagal mengirim komentar"))
                 }
             } else {
-                Result.failure(Exception("Gagal mengubah ulasan"))
+                val errorMsg = when (response.code()) {
+                    401 -> "Silakan login terlebih dahulu"
+                    403 -> "Hanya member aktif yang dapat berkomentar"
+                    404 -> "Fitur komentar belum tersedia di server"
+                    else -> "Gagal mengirim komentar"
+                }
+                Result.failure(Exception(errorMsg))
             }
         } catch (e: Exception) {
             Result.failure(Exception("Tidak dapat terhubung ke server"))
@@ -324,133 +419,36 @@ class BookRepository(
     }
 
     /**
-     * Delete a review
+     * Update own comment
      */
-    suspend fun deleteReview(reviewId: Int): Result<Unit> {
+    suspend fun updateComment(commentId: Int, comment: String): Result<CommentResponse> {
         return try {
-            val response = apiService.deleteReview(reviewId)
+            val response = apiService.updateComment(commentId, UpdateCommentRequest(comment = comment))
+            if (response.isSuccessful) {
+                val body = response.body()
+                if (body != null && body.success && body.data != null) {
+                    Result.success(body.data)
+                } else {
+                    Result.failure(Exception(body?.message ?: "Gagal mengubah komentar"))
+                }
+            } else {
+                Result.failure(Exception("Gagal mengubah komentar"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server"))
+        }
+    }
+
+    /**
+     * Delete own comment
+     */
+    suspend fun deleteComment(commentId: Int): Result<Unit> {
+        return try {
+            val response = apiService.deleteComment(commentId)
             if (response.isSuccessful) {
                 Result.success(Unit)
             } else {
-                Result.failure(Exception("Gagal menghapus ulasan"))
-            }
-        } catch (e: Exception) {
-            Result.failure(Exception("Tidak dapat terhubung ke server"))
-        }
-    }
-
-    /**
-     * Report a review
-     */
-    suspend fun reportReview(reviewId: Int, reason: String): Result<ReviewResponse> {
-        return try {
-            val response = apiService.reportReview(
-                reviewId = reviewId,
-                body = ReportReviewRequest(reason = reason)
-            )
-            if (response.isSuccessful) {
-                val body = response.body()
-                if (body != null && body.success && body.data != null) {
-                    Result.success(body.data)
-                } else {
-                    Result.failure(Exception(body?.message ?: "Gagal melaporkan ulasan"))
-                }
-            } else {
-                Result.failure(Exception("Gagal melaporkan ulasan"))
-            }
-        } catch (e: Exception) {
-            Result.failure(Exception("Tidak dapat terhubung ke server"))
-        }
-    }
-
-    // ==================== REVIEW LIKES ====================
-
-    /**
-     * Toggle like on a review
-     */
-    suspend fun toggleReviewLike(reviewId: Int): Result<LikeToggleResponse> {
-        return try {
-            val response = apiService.toggleReviewLike(reviewId)
-            if (response.isSuccessful) {
-                val body = response.body()
-                if (body != null && body.success && body.data != null) {
-                    Result.success(body.data)
-                } else {
-                    Result.failure(Exception(body?.message ?: "Gagal mengubah like"))
-                }
-            } else {
-                val errorMsg = when (response.code()) {
-                    401 -> "Silakan login terlebih dahulu"
-                    else -> "Gagal mengubah like"
-                }
-                Result.failure(Exception(errorMsg))
-            }
-        } catch (e: Exception) {
-            Result.failure(Exception("Tidak dapat terhubung ke server"))
-        }
-    }
-
-    // ==================== REVIEW REPLIES ====================
-
-    /**
-     * Get replies for a review
-     */
-    suspend fun getReviewReplies(reviewId: Int): Result<List<ReviewReplyResponse>> {
-        return try {
-            val response = apiService.getReviewReplies(reviewId)
-            if (response.isSuccessful) {
-                val body = response.body()
-                if (body != null && body.success && body.data != null) {
-                    Result.success(body.data)
-                } else {
-                    Result.success(emptyList())
-                }
-            } else {
-                Result.success(emptyList())
-            }
-        } catch (e: Exception) {
-            Result.failure(Exception("Tidak dapat terhubung ke server"))
-        }
-    }
-
-    /**
-     * Submit reply to a review
-     */
-    suspend fun submitReviewReply(reviewId: Int, content: String): Result<ReviewReplyResponse> {
-        return try {
-            val response = apiService.submitReviewReply(
-                reviewId = reviewId,
-                body = ReviewReplyRequest(content = content)
-            )
-            if (response.isSuccessful) {
-                val body = response.body()
-                if (body != null && body.success && body.data != null) {
-                    Result.success(body.data)
-                } else {
-                    Result.failure(Exception(body?.message ?: "Gagal mengirim balasan"))
-                }
-            } else {
-                val errorMsg = when (response.code()) {
-                    401 -> "Silakan login terlebih dahulu"
-                    else -> "Gagal mengirim balasan"
-                }
-                Result.failure(Exception(errorMsg))
-            }
-        } catch (e: Exception) {
-            Result.failure(Exception("Tidak dapat terhubung ke server"))
-        }
-    }
-
-    /**
-     * Delete own reply
-     */
-    suspend fun deleteReviewReply(replyId: Int): Result<Unit> {
-        return try {
-            val response = apiService.deleteReviewReply(replyId)
-            if (response.isSuccessful) {
-                Result.success(Unit)
-            } else {
-                Result.failure(Exception("Gagal menghapus balasan"))
+                Result.failure(Exception("Gagal menghapus komentar"))
             }
         } catch (e: Exception) {
             Result.failure(Exception("Tidak dapat terhubung ke server"))
@@ -534,6 +532,24 @@ class BookRepository(
     /**
      * Get home screen data
      */
+    /**
+     * Beranda Social Reading: aktivitas terstruktur + penemuan buku.
+     * Gagal dengan tenang (guest-safe) — bagian sosial bersifat opsional.
+     */
+    suspend fun getSocialHome(): Result<SocialHomeResponse> {
+        return try {
+            val response = apiService.getSocialHome()
+            val body = response.body()
+            if (response.isSuccessful && body?.success == true && body.data != null) {
+                Result.success(body.data)
+            } else {
+                Result.failure(Exception("Gagal memuat beranda sosial"))
+            }
+        } catch (e: Exception) {
+            Result.failure(Exception("Tidak dapat terhubung ke server"))
+        }
+    }
+
     suspend fun getHomeData(): Result<HomeResponse> {
         return try {
             val response = apiService.getHomeData()

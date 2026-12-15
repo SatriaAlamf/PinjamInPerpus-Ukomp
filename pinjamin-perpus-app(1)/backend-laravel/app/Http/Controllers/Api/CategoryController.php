@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Category;
 use App\Traits\ApiResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class CategoryController extends Controller
 {
@@ -23,18 +24,23 @@ class CategoryController extends Controller
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('description', 'like', "%{$search}%");
+                    ->orWhere('description', 'like', "%{$search}%");
             });
         }
 
         // Sorting
-        $sortBy = $request->get('sort_by', 'name');
+        $sortBy = $request->get('sort_by', 'sort_order');
         $sortOrder = $request->get('sort_order', 'asc');
-        $query->orderBy($sortBy, $sortOrder);
+        if ($sortBy === 'sort_order') {
+            $query->orderBy('sort_order', 'asc')->orderBy('name', 'asc');
+        } else {
+            $query->orderBy($sortBy, $sortOrder);
+        }
 
         // Pagination or all
         if ($request->has('per_page')) {
             $categories = $query->paginate($request->per_page);
+
             return $this->paginatedResponse($categories);
         }
 
@@ -46,16 +52,38 @@ class CategoryController extends Controller
      */
     public function store(Request $request)
     {
-        $request->validate([
-            'name' => 'required|string|max:255|unique:categories,name',
+        $validated = $this->validatePayload($request);
+
+        if ($request->hasFile('cover')) {
+            $validated['cover_path'] = $request->file('cover')->store('categories', 'public');
+        }
+
+        $category = Category::create($validated);
+
+        return $this->createdResponse($category, 'Kategori berhasil ditambahkan');
+    }
+
+    /**
+     * Aturan bersama untuk tambah/ubah kategori, termasuk tampilan mosaic
+     * di Beranda mobile (icon, warna, gambar, urutan).
+     *
+     * @return array<string,mixed>
+     */
+    private function validatePayload(Request $request, ?Category $category = null): array
+    {
+        $unique = $category
+            ? 'unique:categories,name,'.$category->id
+            : 'unique:categories,name';
+
+        return $request->validate([
+            'name' => ($category ? 'sometimes|' : 'required|').'string|max:255|'.$unique,
             'description' => 'nullable|string',
             'icon' => 'nullable|string|max:50',
             'color' => 'nullable|string|max:7',
+            'sort_order' => 'nullable|integer|min:0|max:9999',
+            'cover' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:2048',
+            'remove_cover' => 'nullable|boolean',
         ]);
-
-        $category = Category::create($request->only(['name', 'description', 'icon', 'color']));
-
-        return $this->createdResponse($category, 'Kategori berhasil ditambahkan');
     }
 
     /**
@@ -76,16 +104,27 @@ class CategoryController extends Controller
      */
     public function update(Request $request, Category $category)
     {
-        $request->validate([
-            'name' => 'sometimes|string|max:255|unique:categories,name,' . $category->id,
-            'description' => 'nullable|string',
-            'icon' => 'nullable|string|max:50',
-            'color' => 'nullable|string|max:7',
-        ]);
+        $validated = $this->validatePayload($request, $category);
 
-        $category->update($request->only(['name', 'description', 'icon', 'color']));
+        if ($request->hasFile('cover')) {
+            $this->deleteCoverFile($category);
+            $validated['cover_path'] = $request->file('cover')->store('categories', 'public');
+        } elseif ($request->boolean('remove_cover')) {
+            $this->deleteCoverFile($category);
+            $validated['cover_path'] = null;
+        }
 
-        return $this->successResponse($category, 'Kategori berhasil diperbarui');
+        unset($validated['cover'], $validated['remove_cover']);
+        $category->update($validated);
+
+        return $this->successResponse($category->fresh(), 'Kategori berhasil diperbarui');
+    }
+
+    private function deleteCoverFile(Category $category): void
+    {
+        if ($category->cover_path && ! str_starts_with($category->cover_path, 'http')) {
+            Storage::disk('public')->delete($category->cover_path);
+        }
     }
 
     /**
@@ -115,7 +154,7 @@ class CategoryController extends Controller
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('title', 'like', "%{$search}%")
-                  ->orWhere('author', 'like', "%{$search}%");
+                    ->orWhere('author', 'like', "%{$search}%");
             });
         }
 

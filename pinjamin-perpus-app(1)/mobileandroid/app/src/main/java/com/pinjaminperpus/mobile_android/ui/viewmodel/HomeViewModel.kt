@@ -47,6 +47,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val _memberStats = MutableStateFlow<MemberStatsResponse?>(null)
     val memberStats: StateFlow<MemberStatsResponse?> = _memberStats.asStateFlow()
 
+    // ==================== BERANDA SOCIAL READING ====================
+
+    private val _socialHome = MutableStateFlow<SocialHomeResponse?>(null)
+    val socialHome: StateFlow<SocialHomeResponse?> = _socialHome.asStateFlow()
+
     // ==================== UI STATE ====================
 
     private val _isLoading = MutableStateFlow(false)
@@ -95,6 +100,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             val recsResult = bookRepository.getRecommendations(10)
             recsResult.onSuccess { recs ->
                 _recommendations.value = recs
+            }
+
+            // Beranda sosial (opsional; gagal dengan tenang untuk guest)
+            bookRepository.getSocialHome().onSuccess { social ->
+                _socialHome.value = social
             }
 
             _isLoading.value = false

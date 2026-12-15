@@ -57,11 +57,19 @@ class Book extends Model
     }
 
     /**
-     * Get reviews for this book
+     * Salinan fisik (eksemplar) dari judul ini.
      */
-    public function reviews()
+    public function copies()
     {
-        return $this->hasMany(BookReview::class);
+        return $this->hasMany(BookCopy::class);
+    }
+
+    /**
+     * Rating bintang untuk buku ini (sistem baru: rating tanpa ulasan).
+     */
+    public function ratings()
+    {
+        return $this->hasMany(BookRating::class);
     }
 
     /**
@@ -85,8 +93,10 @@ class Book extends Model
      */
     public function getBorrowedCountAttribute(): int
     {
+        // `pending` adalah permintaan anggota, bukan peminjaman: tidak boleh
+        // mengunci stok (D-09, tanpa reservasi). `waiting_return` masih di luar rak.
         return $this->borrowings()
-            ->whereIn('status', ['active', 'overdue', 'pending'])
+            ->whereIn('status', ['active', 'overdue', 'waiting_return'])
             ->count();
     }
 
@@ -95,24 +105,37 @@ class Book extends Model
      */
     public function getAvailableStockAttribute(): int
     {
+        // COPIES_STOCK_SOURCE=copies: ketersediaan berasal dari eksemplar fisik.
+        if (config('copies.stock_source') === 'copies') {
+            return $this->copies()
+                ->where('circulation_status', 'available')
+                ->count();
+        }
+
         return max(0, $this->stock - $this->borrowed_count);
     }
 
     /**
-     * Get average rating
+     * Get average rating — sumber: kolom agregat rating_avg (diisi saat
+     * rating di-upsert), fallback hitung dari book_ratings.
      */
     public function getAverageRatingAttribute(): float
     {
-        $avg = $this->reviews()->avg('rating');
+        if ($this->rating_avg !== null) {
+            return round((float) $this->rating_avg, 1);
+        }
+
+        $avg = $this->ratings()->avg('rating');
+
         return $avg ? round($avg, 1) : 0;
     }
 
     /**
-     * Get review count
+     * Get rating count — sumber: kolom agregat rating_count.
      */
     public function getReviewCountAttribute(): int
     {
-        return $this->reviews()->count();
+        return (int) $this->rating_count;
     }
 
     /**

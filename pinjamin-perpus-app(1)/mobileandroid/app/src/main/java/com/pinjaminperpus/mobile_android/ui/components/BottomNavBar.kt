@@ -1,17 +1,21 @@
 package com.pinjaminperpus.mobile_android.ui.components
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -34,18 +38,25 @@ sealed class BottomNavItem(
         unselectedIcon = Icons.Outlined.Home
     )
     
-    data object Catalog : BottomNavItem(
+    data object Explore : BottomNavItem(
         route = "catalog",
-        title = "Katalog",
+        title = "Jelajah",
         selectedIcon = Icons.Filled.Search,
         unselectedIcon = Icons.Outlined.Search
     )
-    
+
+    data object Notifications : BottomNavItem(
+        route = "notification",
+        title = "Notifikasi",
+        selectedIcon = Icons.Filled.Notifications,
+        unselectedIcon = Icons.Outlined.Notifications
+    )
+
     data object History : BottomNavItem(
         route = "history",
-        title = "Riwayat",
-        selectedIcon = Icons.Filled.History,
-        unselectedIcon = Icons.Outlined.History
+        title = "Aktivitas",
+        selectedIcon = Icons.Filled.MenuBook,
+        unselectedIcon = Icons.Outlined.MenuBook
     )
     
     data object Profile : BottomNavItem(
@@ -57,17 +68,20 @@ sealed class BottomNavItem(
 }
 
 /**
- * Bottom Navigation Bar Component
+ * Bottom Navigation Bar Component — 5 tab:
+ * Beranda · Jelajah · Notifikasi (badge) · Aktivitas · Profil
  */
 @Composable
 fun PinjamInBottomNavBar(
     currentRoute: String?,
     onItemClick: (BottomNavItem) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    unreadNotificationCount: Int = 0
 ) {
     val items = listOf(
         BottomNavItem.Home,
-        BottomNavItem.Catalog,
+        BottomNavItem.Explore,
+        BottomNavItem.Notifications,
         BottomNavItem.History,
         BottomNavItem.Profile
     )
@@ -85,11 +99,33 @@ fun PinjamInBottomNavBar(
                 selected = isSelected,
                 onClick = { onItemClick(item) },
                 icon = {
-                    Icon(
-                        imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
-                        contentDescription = item.title,
-                        modifier = Modifier.size(24.dp)
-                    )
+                    if (item == BottomNavItem.Notifications && unreadNotificationCount > 0) {
+                        BadgedBox(
+                            badge = {
+                                Badge(
+                                    containerColor = Primary
+                                ) {
+                                    Text(
+                                        text = if (unreadNotificationCount > 9) "9+" else "$unreadNotificationCount",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = androidx.compose.ui.graphics.Color.White
+                                    )
+                                }
+                            }
+                        ) {
+                            Icon(
+                                imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
+                                contentDescription = item.title,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = if (isSelected) item.selectedIcon else item.unselectedIcon,
+                            contentDescription = item.title,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 },
                 label = {
                     Text(

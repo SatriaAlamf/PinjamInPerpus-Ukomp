@@ -5,10 +5,12 @@ import { bookService, categoryService } from '@/services'
 import type { Book, Category } from '@/types'
 import type { BookFormData } from '@/services/bookService'
 import { DataTable, BaseButton, BaseCard, BaseBadge, BaseModal, BaseInput, BaseSelect, SearchInput, ConfirmDialog } from '@/components/common'
-import { Plus, Edit, Trash2, QrCode, Eye, Download, RefreshCw, BookOpen, Star } from 'lucide-vue-next'
+import { Plus, Edit, Trash2, QrCode, Eye, Download, RefreshCw, BookOpen, Star, Library } from 'lucide-vue-next'
 import QrcodeVue from 'qrcode.vue'
+import { useAuthStore } from '@/stores/auth'
 
 const router = useRouter()
+const authStore = useAuthStore()
 
 // State
 const books = ref<any[]>([])
@@ -264,7 +266,7 @@ const onCoverError = (e: Event) => {
         <BaseButton variant="secondary" @click="router.push('/media-library')">
           Storage Media
         </BaseButton>
-        <BaseButton @click="openAddModal">
+        <BaseButton v-if="authStore.hasPermission('books.create')" @click="openAddModal">
           <Plus class="w-4 h-4" />
           Tambah Buku
         </BaseButton>
@@ -379,10 +381,29 @@ const onCoverError = (e: Event) => {
             <BaseButton variant="ghost" size="sm" @click.stop="openDetailModal(row)">
               <Eye class="w-4 h-4" />
             </BaseButton>
-            <BaseButton variant="ghost" size="sm" @click.stop="goToEditPage(row)">
+            <BaseButton
+              v-if="authStore.hasPermission('books.update')"
+              variant="ghost"
+              size="sm"
+              @click.stop="goToEditPage(row)"
+            >
               <Edit class="w-4 h-4" />
             </BaseButton>
-            <BaseButton variant="ghost" size="sm" @click.stop="confirmDelete(row)">
+            <BaseButton
+              v-if="authStore.hasPermission('copies.view')"
+              variant="ghost"
+              size="sm"
+              title="Eksemplar per judul"
+              @click.stop="router.push({ path: '/copies', query: { book_id: row.id } })"
+            >
+              <Library class="w-4 h-4 text-blue-600" />
+            </BaseButton>
+            <BaseButton
+              v-if="authStore.hasPermission('books.delete')"
+              variant="ghost"
+              size="sm"
+              @click.stop="confirmDelete(row)"
+            >
               <Trash2 class="w-4 h-4 text-red-500" />
             </BaseButton>
           </div>

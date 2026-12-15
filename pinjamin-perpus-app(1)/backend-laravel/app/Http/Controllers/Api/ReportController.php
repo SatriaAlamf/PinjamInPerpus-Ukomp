@@ -265,10 +265,10 @@ class ReportController extends Controller
         $borrowings = Borrowing::with(['member:id,member_id,name,phone,email', 'book:id,title,author'])
             ->where(function ($q) {
                 $q->where('status', 'overdue')
-                  ->orWhere(function ($sq) {
-                      $sq->where('status', 'active')
-                         ->where('due_date', '<', now());
-                  });
+                    ->orWhere(function ($sq) {
+                        $sq->where('status', 'active')
+                            ->where('due_date', '<', now());
+                    });
             })
             ->orderBy('due_date', 'asc')
             ->get();
@@ -290,10 +290,18 @@ class ReportController extends Controller
 
         // By days overdue breakdown
         $byDaysOverdue = [
-            '1-7 days' => $borrowings->filter(function ($b) { return $b['days_overdue'] >= 1 && $b['days_overdue'] <= 7; })->count(),
-            '8-14 days' => $borrowings->filter(function ($b) { return $b['days_overdue'] >= 8 && $b['days_overdue'] <= 14; })->count(),
-            '15-30 days' => $borrowings->filter(function ($b) { return $b['days_overdue'] >= 15 && $b['days_overdue'] <= 30; })->count(),
-            '30+ days' => $borrowings->filter(function ($b) { return $b['days_overdue'] > 30; })->count(),
+            '1-7 days' => $borrowings->filter(function ($b) {
+                return $b['days_overdue'] >= 1 && $b['days_overdue'] <= 7;
+            })->count(),
+            '8-14 days' => $borrowings->filter(function ($b) {
+                return $b['days_overdue'] >= 8 && $b['days_overdue'] <= 14;
+            })->count(),
+            '15-30 days' => $borrowings->filter(function ($b) {
+                return $b['days_overdue'] >= 15 && $b['days_overdue'] <= 30;
+            })->count(),
+            '30+ days' => $borrowings->filter(function ($b) {
+                return $b['days_overdue'] > 30;
+            })->count(),
         ];
 
         return $this->successResponse([
@@ -308,18 +316,18 @@ class ReportController extends Controller
      */
     protected function exportBorrowingsCsv($borrowings, $summary)
     {
-        $filename = 'laporan_peminjaman_' . now()->format('Y-m-d_His') . '.csv';
+        $filename = 'laporan_peminjaman_'.now()->format('Y-m-d_His').'.csv';
         $headers = [
             'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
         ];
 
         $callback = function () use ($borrowings) {
             $file = fopen('php://output', 'w');
-            
+
             // Header
             fputcsv($file, ['ID', 'Member ID', 'Nama Anggota', 'Judul Buku', 'ISBN', 'Tanggal Pinjam', 'Tanggal Jatuh Tempo', 'Tanggal Kembali', 'Status', 'Denda']);
-            
+
             // Data
             foreach ($borrowings as $b) {
                 fputcsv($file, [
@@ -335,7 +343,7 @@ class ReportController extends Controller
                     $b->fine,
                 ]);
             }
-            
+
             fclose($file);
         };
 
@@ -347,18 +355,18 @@ class ReportController extends Controller
      */
     protected function exportMembersCsv($members, $summary)
     {
-        $filename = 'laporan_anggota_' . now()->format('Y-m-d_His') . '.csv';
+        $filename = 'laporan_anggota_'.now()->format('Y-m-d_His').'.csv';
         $headers = [
             'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
         ];
 
         $callback = function () use ($members) {
             $file = fopen('php://output', 'w');
-            
+
             // Header
             fputcsv($file, ['ID', 'Member ID', 'Nama', 'Email', 'Phone', 'Tipe', 'Status', 'Total Pinjaman', 'Pinjaman Aktif', 'Denda']);
-            
+
             // Data
             foreach ($members as $m) {
                 fputcsv($file, [
@@ -374,7 +382,7 @@ class ReportController extends Controller
                     $m->fines,
                 ]);
             }
-            
+
             fclose($file);
         };
 
@@ -386,18 +394,18 @@ class ReportController extends Controller
      */
     protected function exportBooksCsv($books, $summary)
     {
-        $filename = 'laporan_buku_' . now()->format('Y-m-d_His') . '.csv';
+        $filename = 'laporan_buku_'.now()->format('Y-m-d_His').'.csv';
         $headers = [
             'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
         ];
 
         $callback = function () use ($books) {
             $file = fopen('php://output', 'w');
-            
+
             // Header
             fputcsv($file, ['ID', 'ISBN', 'Judul', 'Penulis', 'Penerbit', 'Tahun', 'Kategori', 'Stok', 'Tersedia', 'Kali Dipinjam', 'Rating']);
-            
+
             // Data
             foreach ($books as $b) {
                 fputcsv($file, [
@@ -414,7 +422,7 @@ class ReportController extends Controller
                     $b->average_rating,
                 ]);
             }
-            
+
             fclose($file);
         };
 
@@ -426,18 +434,18 @@ class ReportController extends Controller
      */
     protected function exportFinesCsv($finesData, $summary)
     {
-        $filename = 'laporan_denda_' . now()->format('Y-m-d_His') . '.csv';
+        $filename = 'laporan_denda_'.now()->format('Y-m-d_His').'.csv';
         $headers = [
             'Content-Type' => 'text/csv',
-            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
         ];
 
         $callback = function () use ($finesData) {
             $file = fopen('php://output', 'w');
-            
+
             // Header
             fputcsv($file, ['ID Denda', 'Kode Denda', 'Member ID', 'Nama Anggota', 'Judul Buku', 'Tanggal Terbit', 'Total Denda (Rp)', 'Outstanding (Rp)', 'Status']);
-            
+
             // Data
             foreach ($finesData as $f) {
                 fputcsv($file, [
@@ -452,7 +460,7 @@ class ReportController extends Controller
                     $f->status,
                 ]);
             }
-            
+
             fclose($file);
         };
 

@@ -214,20 +214,32 @@ fun BookCardListItem(
 }
 
 /**
- * Availability badge component
+ * Availability badge component — Blueprint Fase 8 (M-4): satu rumus.
+ * Bila data eksemplar tersedia, selalu "X dari Y"; tanpa data eksemplar
+ * tampil status sederhana (perilaku lama).
  */
 @Composable
 fun AvailabilityBadge(
     isAvailable: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    copiesAvailable: Int? = null,
+    copiesTotal: Int? = null
 ) {
+    val label = if (copiesTotal != null && copiesTotal > 0 && copiesAvailable != null) {
+        "$copiesAvailable dari $copiesTotal"
+    } else null
+
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(50),
         color = if (isAvailable) Primary.copy(alpha = 0.1f) else Color.Gray.copy(alpha = 0.1f)
     ) {
         Text(
-            text = if (isAvailable) "Tersedia" else "Dipinjam",
+            text = when {
+                !isAvailable -> "Dipinjam"
+                label != null -> "Tersedia • $label"
+                else -> "Tersedia"
+            },
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
@@ -237,13 +249,16 @@ fun AvailabilityBadge(
 }
 
 /**
- * Stock availability badge
+ * Stock availability badge — Blueprint Fase 8 (M-4): rumus yang SAMA dengan
+ * AvailabilityBadge ("X dari Y") bila data eksemplar ada.
  */
 @Composable
 fun StockBadge(
     availableStock: Int,
     isAvailable: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    copiesAvailable: Int? = null,
+    copiesTotal: Int? = null
 ) {
     Surface(
         modifier = modifier,
@@ -263,7 +278,12 @@ fun StockBadge(
                         .background(Primary, RoundedCornerShape(50))
                 )
                 Text(
-                    text = "Tersedia: $availableStock",
+                    // M-4: rumus tunggal — "X dari Y" bila data eksemplar ada.
+                    text = if (copiesTotal != null && copiesTotal > 0 && copiesAvailable != null) {
+                        "$copiesAvailable dari $copiesTotal"
+                    } else {
+                        "Tersedia: $availableStock"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = Primary
@@ -437,7 +457,11 @@ fun ApiBookCardListItem(
                         letterSpacing = 0.5.sp
                     )
 
-                    AvailabilityBadge(isAvailable = isAvailable)
+                    AvailabilityBadge(
+                        isAvailable = isAvailable,
+                        copiesAvailable = book.copiesAvailable,
+                        copiesTotal = book.copiesTotal
+                    )
                 }
 
                 // Title

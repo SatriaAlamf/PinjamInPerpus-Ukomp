@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useAuthStore, useSettingsStore } from '@/stores/auth'
 import { authService } from '@/services'
 import { BaseButton, BaseCard, BaseInput, BaseSelect } from '@/components/common'
@@ -7,6 +7,8 @@ import { User, Settings as SettingsIcon, Save, Bell, Shield, Clock, AlertTriangl
 
 const authStore = useAuthStore()
 const settingsStore = useSettingsStore()
+
+const canManageSettings = computed(() => authStore.hasPermission('settings.manage'))
 
 // State
 const activeTab = ref<'profile' | 'system'>('profile')
@@ -65,9 +67,11 @@ const fetchProfile = async () => {
   try {
     const response = await authService.getProfile()
     if (response.success && response.data) {
-      profileForm.value.name = response.data.name || ''
-      profileForm.value.email = response.data.email || ''
-      profileForm.value.phone = response.data.phone || ''
+      // Backend mengembalikan { user, profile, access } (F-04).
+      const profileUser = response.data.user
+      profileForm.value.name = profileUser.name || ''
+      profileForm.value.email = profileUser.email || ''
+      profileForm.value.phone = profileUser.phone || ''
     }
     
     // Load settings from store
@@ -211,6 +215,7 @@ onMounted(() => {
         />
       </button>
       <button
+        v-if="canManageSettings"
         @click="activeTab = 'system'"
         :class="[
           'pb-4 px-2 font-medium text-sm transition-colors relative',
@@ -444,7 +449,7 @@ onMounted(() => {
             Pengaturan tersimpan!
           </span>
         </Transition>
-        <BaseButton :loading="isSaving" @click="saveSettings">
+        <BaseButton v-if="canManageSettings" :loading="isSaving" @click="saveSettings">
           <Save class="w-4 h-4" />
           Simpan Pengaturan
         </BaseButton>

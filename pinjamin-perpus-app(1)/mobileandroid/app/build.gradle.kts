@@ -37,6 +37,9 @@ android {
     }
     buildFeatures {
         compose = true
+        // K-07: dibutuhkan agar HttpLoggingInterceptor dapat dibatasi ke build debug.
+        // Sejak AGP 8.0 `buildConfig` nonaktif secara default.
+        buildConfig = true
     }
 }
 
@@ -63,8 +66,9 @@ dependencies {
     implementation(libs.okhttp.logging)
     implementation(libs.gson)
 
-    // Local Storage - DataStore
+    // Local Storage - DataStore & Encrypted Security
     implementation(libs.datastore.preferences)
+    implementation(libs.security.crypto)
 
     // Coroutines
     implementation(libs.coroutines.android)
@@ -87,6 +91,7 @@ dependencies {
     implementation(libs.google.play.services.auth)
 
     testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))

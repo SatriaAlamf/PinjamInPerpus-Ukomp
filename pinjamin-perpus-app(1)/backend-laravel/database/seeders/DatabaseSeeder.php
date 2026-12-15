@@ -17,19 +17,22 @@ class DatabaseSeeder extends Seeder
     {
         DB::statement('SET FOREIGN_KEY_CHECKS=0');
 
-        DB::table('review_likes')->truncate();
-        DB::table('review_replies')->truncate();
         DB::table('book_favorites')->truncate();
         DB::table('fine_transactions')->truncate();
         DB::table('fine_charges')->truncate();
         DB::table('fine_cases')->truncate();
         DB::table('fine_payments')->truncate();
         DB::table('extension_requests')->truncate();
-        DB::table('book_reviews')->truncate();
         DB::table('notifications')->truncate();
         DB::table('borrowings')->truncate();
         DB::table('personal_access_tokens')->truncate();
+        DB::table('admins')->truncate();
         DB::table('members')->truncate();
+        DB::table('guests')->truncate();
+        DB::table('categories')->truncate();
+        DB::table('books')->truncate();
+        DB::table('settings')->truncate();
+        DB::table('banners')->truncate();
         DB::table('users')->truncate();
 
         DB::statement('SET FOREIGN_KEY_CHECKS=1');
@@ -42,10 +45,13 @@ class DatabaseSeeder extends Seeder
             BorrowingSeeder::class,
             FinePaymentTestingSeeder::class,
             ExtensionRequestSeeder::class,
-            BookReviewSeeder::class,
+            BookSocialSeeder::class,
             NotificationSeeder::class,
             BannerSeeder::class,
             SettingSeeder::class,
+            RolePermissionSeeder::class,
+            StaffPerRoleSeeder::class,
+            LocationRackSeeder::class,
         ]);
     }
 }

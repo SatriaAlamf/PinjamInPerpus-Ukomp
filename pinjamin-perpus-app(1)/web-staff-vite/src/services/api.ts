@@ -40,12 +40,26 @@ api.interceptors.response.use(
       if (status === 401) {
         localStorage.removeItem('auth_token')
         localStorage.removeItem('user')
+        localStorage.removeItem('staff_access')
         window.location.href = '/login'
       }
       
-      // Handle forbidden
+      // Handle forbidden.
+      // Hanya `must_change_password` yang dialihkan: itu status akun, bukan sekadar
+      // satu request ditolak. 403 lain dibiarkan ditangani pemanggil (pesan error di
+      // halaman) supaya request latar belakang (polling notifikasi, badge, dsb.) tidak
+      // melempar pengguna ke /forbidden padahal halaman yang dibuka memang berhak.
+      // Akses per-halaman sudah dijaga router guard (meta.permission).
       if (status === 403) {
-        console.error('Access forbidden:', error.response.data)
+        const code = error.response.data?.code
+        const hasToken = !!localStorage.getItem('auth_token')
+        const onForbidden = window.location.pathname === '/forbidden'
+
+        if (code === 'must_change_password' && hasToken && !onForbidden) {
+          window.location.href = '/forbidden?reason=must_change_password'
+        } else if (code !== 'must_change_password') {
+          console.warn('403 Forbidden:', error.config?.url, error.response.data?.message)
+        }
       }
       
       // Handle validation errors
@@ -90,6 +104,8 @@ export interface PaginatedResponse<T> {
   message?: string
   data: T[]
   pagination: PaginationInfo
+  /** Agregat opsional dari server; tidak semua endpoint mengirimnya. */
+  meta?: Record<string, number | string | null>
 }
 
 export default api

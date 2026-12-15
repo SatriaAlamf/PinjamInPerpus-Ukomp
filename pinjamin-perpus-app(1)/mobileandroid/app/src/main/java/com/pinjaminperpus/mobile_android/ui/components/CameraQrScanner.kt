@@ -36,7 +36,7 @@ import java.util.concurrent.Executors
 @Composable
 fun CameraQrScanner(
     onQrCodeScanned: (String) -> Unit,
-    isFlashlightOn: Boolean = false,
+    isFlashlightOn: Boolean,
     onCameraReady: (CameraControl?) -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -72,7 +72,15 @@ fun CameraQrScanner(
     }
 
     if (hasCameraPermission) {
-        val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+        // Executor dengan DiscardPolicy: task yang datang setelah shutdown
+        // dibuang diam-diam, bukan melempar RejectedExecutionException (crash)
+        val cameraExecutor = remember {
+            java.util.concurrent.ThreadPoolExecutor(
+                1, 1, 0L, java.util.concurrent.TimeUnit.MILLISECONDS,
+                java.util.concurrent.LinkedBlockingQueue(),
+                java.util.concurrent.ThreadPoolExecutor.DiscardPolicy()
+            )
+        }
 
         DisposableEffect(Unit) {
             onDispose {

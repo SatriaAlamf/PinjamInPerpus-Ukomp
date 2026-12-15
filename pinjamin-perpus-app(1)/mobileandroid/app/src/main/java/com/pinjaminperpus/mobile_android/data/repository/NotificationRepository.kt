@@ -6,6 +6,7 @@ import com.pinjaminperpus.mobile_android.data.remote.response.NotificationPrefer
 import com.pinjaminperpus.mobile_android.data.remote.response.NotificationPreferenceResponse
 import com.pinjaminperpus.mobile_android.data.remote.response.NotificationResponse
 import com.pinjaminperpus.mobile_android.data.remote.response.PaginationInfo
+import com.pinjaminperpus.mobile_android.data.remote.response.UnreadCountResponse
 
 /**
  * Notification Repository - handles all notification operations for mobile member.
@@ -30,6 +31,7 @@ class NotificationRepository(
     suspend fun getNotifications(
         isRead: Boolean? = null,
         type: String? = null,
+        category: String? = null,
         perPage: Int? = 20,
         page: Int? = 1
     ): Result<Pair<List<NotificationResponse>, PaginationInfo?>> {
@@ -37,6 +39,7 @@ class NotificationRepository(
             val response = apiService.getNotifications(
                 isRead = isRead,
                 type = type,
+                category = category,
                 perPage = perPage,
                 page = page
             )
@@ -64,20 +67,28 @@ class NotificationRepository(
      * GET /api/mobile/notifications/unread-count
      */
     suspend fun getUnreadCount(): Result<Int> {
+        return getUnreadCounts().map { it.unreadCount }
+    }
+
+    /**
+     * Jumlah belum dibaca per kategori (untuk badge navbar + chip).
+     * GET /api/mobile/notifications/unread-count
+     */
+    suspend fun getUnreadCounts(): Result<UnreadCountResponse> {
         return try {
             val response = apiService.getUnreadNotificationCount()
             if (response.isSuccessful) {
                 val body = response.body()
                 if (body != null && body.success && body.data != null) {
-                    Result.success(body.data.unreadCount)
+                    Result.success(body.data)
                 } else {
-                    Result.success(0)
+                    Result.success(UnreadCountResponse())
                 }
             } else {
-                Result.success(0)
+                Result.success(UnreadCountResponse())
             }
         } catch (e: Exception) {
-            Result.success(0)
+            Result.success(UnreadCountResponse())
         }
     }
 
@@ -107,9 +118,9 @@ class NotificationRepository(
      * Mark all notifications as read
      * POST /api/mobile/notifications/read-all
      */
-    suspend fun markAllAsRead(): Result<Unit> {
+    suspend fun markAllAsRead(category: String? = null): Result<Unit> {
         return try {
-            val response = apiService.markAllNotificationsAsRead()
+            val response = apiService.markAllNotificationsAsRead(category = category)
             if (response.isSuccessful) {
                 Result.success(Unit)
             } else {

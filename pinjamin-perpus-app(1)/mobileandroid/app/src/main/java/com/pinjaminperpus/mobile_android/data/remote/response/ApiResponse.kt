@@ -29,7 +29,42 @@ data class LoginResponse(
     val token: String,
 
     @SerializedName("member")
-    val member: MemberResponse
+    val member: MemberResponse? = null,
+
+    @SerializedName("user")
+    val user: CentralUserResponse? = null,
+
+    @SerializedName("profile")
+    val profile: MemberResponse? = null
+)
+
+data class CentralUserResponse(
+    @SerializedName("id")
+    val id: Int,
+
+    @SerializedName("name")
+    val name: String,
+
+    @SerializedName("email")
+    val email: String,
+
+    @SerializedName("phone")
+    val phone: String? = null,
+
+    @SerializedName("photo")
+    val photo: String? = null,
+
+    @SerializedName("role")
+    val role: String,
+
+    @SerializedName("status")
+    val status: String,
+
+    @SerializedName("email_verified")
+    val emailVerified: Boolean = false,
+
+    @SerializedName("has_password")
+    val hasPassword: Boolean = true
 )
 
 /**
@@ -39,6 +74,12 @@ data class LoginResponse(
 data class MemberResponse(
     @SerializedName("id")
     val id: Int,
+
+    @SerializedName("user_id")
+    val userId: Int? = null,
+
+    @SerializedName("role")
+    val role: String? = null,
 
     @SerializedName("member_id")
     val memberId: String? = null,
@@ -90,6 +131,12 @@ data class MemberResponse(
 data class ProfileResponse(
     @SerializedName("id")
     val id: Int,
+
+    @SerializedName("user_id")
+    val userId: Int? = null,
+
+    @SerializedName("role")
+    val role: String? = null,
 
     @SerializedName("member_id")
     val memberId: String? = null,
@@ -252,17 +299,86 @@ data class GoogleAuthRequest(
 )
 
 data class MembershipRequest(
+    @SerializedName("membership_type_id")
+    val membershipTypeId: Int,
+
+    @SerializedName("full_name")
+    val fullName: String,
+
     @SerializedName("phone")
     val phone: String,
 
     @SerializedName("address")
     val address: String,
 
-    @SerializedName("type")
-    val type: String,
+    /** NIK 16 digit. Wajib hanya untuk dokumen KTP/KIA (D-NIK-6). */
+    @SerializedName("nik")
+    val nik: String? = null,
 
-    @SerializedName("identity_card")
-    val identityCard: String? = null
+    @SerializedName("identity_type")
+    val identityType: String,
+
+    @SerializedName("identity_number")
+    val identityNumber: String? = null,
+
+    /** Tanggal lahir (YYYY-MM-DD). */
+    @SerializedName("date_of_birth")
+    val dateOfBirth: String? = null,
+
+    /** L / P. */
+    @SerializedName("gender")
+    val gender: String? = null,
+
+    /** Alamat wilayah (kode BPS wilayah.id). */
+    @SerializedName("province_code")
+    val provinceCode: String? = null,
+    @SerializedName("province_name")
+    val provinceName: String? = null,
+    @SerializedName("city_code")
+    val cityCode: String? = null,
+    @SerializedName("city_name")
+    val cityName: String? = null,
+    @SerializedName("district_code")
+    val districtCode: String? = null,
+    @SerializedName("district_name")
+    val districtName: String? = null,
+    @SerializedName("village_code")
+    val villageCode: String? = null,
+    @SerializedName("village_name")
+    val villageName: String? = null,
+    @SerializedName("postal_code")
+    val postalCode: String? = null,
+
+    /** NISN 10 digit. Wajib untuk tipe Siswa (D-NIK-4). */
+    @SerializedName("nisn")
+    val nisn: String? = null,
+
+    /** Nama sekolah / universitas. Wajib untuk Siswa dan Mahasiswa. */
+    @SerializedName("institution_name")
+    val institutionName: String? = null
+)
+
+data class MembershipTypeItem(
+    @SerializedName("id")
+    val id: Int,
+
+    @SerializedName("name")
+    val name: String
+)
+
+data class MembershipApplicationStatus(
+    @SerializedName("status")
+    val status: String,
+
+    @SerializedName("rejection_reason")
+    val rejectionReason: String? = null,
+
+    @SerializedName("revision_notes")
+    val revisionNotes: String? = null,
+
+    /** Hanya terisi untuk pengajuan baru; objek lama bisa tanpa relasi ini. */
+    @SerializedName("membership_type")
+    val membershipType: MembershipTypeItem? = null
 )
 
 data class MembershipRequestResponse(
@@ -288,4 +404,72 @@ data class ChangePasswordRequest(
 
     @SerializedName("new_password_confirmation")
     val newPasswordConfirmation: String
+)
+
+/**
+ * Modern Central Auth Data Classes
+ */
+data class RegisterUserRequest(
+    @SerializedName("name")
+    val name: String,
+
+    @SerializedName("email")
+    val email: String,
+
+    @SerializedName("password")
+    val password: String,
+
+    @SerializedName("password_confirmation")
+    val passwordConfirmation: String,
+    /** Token Cloudflare Turnstile. null bila widget tidak aktif (enforcement off). */
+    @SerializedName("cf-turnstile-response")
+    val turnstileToken: String? = null
+)
+
+data class VerifyEmailRequest(
+    @SerializedName("email")
+    val email: String,
+
+    @SerializedName("otp")
+    val otp: String
+)
+
+data class ResendOtpRequest(
+    @SerializedName("email")
+    val email: String
+)
+
+data class ForgotPasswordRequest(
+    @SerializedName("email")
+    val email: String
+)
+
+data class VerifyResetOtpRequest(
+    @SerializedName("email")
+    val email: String,
+
+    @SerializedName("otp")
+    val otp: String
+)
+
+data class VerifyResetOtpResponse(
+    @SerializedName("email")
+    val email: String,
+
+    @SerializedName("reset_token")
+    val resetToken: String
+)
+
+data class ResetPasswordRequest(
+    @SerializedName("email")
+    val email: String,
+
+    @SerializedName("reset_token")
+    val resetToken: String,
+
+    @SerializedName("password")
+    val password: String,
+
+    @SerializedName("password_confirmation")
+    val passwordConfirmation: String
 )

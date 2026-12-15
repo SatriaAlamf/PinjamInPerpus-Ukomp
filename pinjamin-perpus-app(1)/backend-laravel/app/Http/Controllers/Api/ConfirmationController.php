@@ -20,8 +20,19 @@ class ConfirmationController extends Controller
     {
         $pendingRegistrations = Member::pending()
             ->where('account_type', 'member')
+            ->with('membershipType')
             ->orderBy('created_at', 'desc')
-            ->get();
+            ->get()
+            ->map(function ($member) {
+                $data = $member->toArray();
+                if ($member->identity_card) {
+                    $data['identity_card_url'] = url('/api/identities/'.basename($member->identity_card));
+                } else {
+                    $data['identity_card_url'] = null;
+                }
+
+                return $data;
+            });
 
         $pendingBorrowings = Borrowing::with([
             'member:id,member_id,name,email,phone,type',
@@ -73,7 +84,7 @@ class ConfirmationController extends Controller
             'returns' => Borrowing::where('status', 'waiting_return')->count(),
             'extensions' => ExtensionRequest::pending()->count(),
         ];
-        
+
         $counts['total'] = $counts['registrations'] + $counts['borrowings'] + $counts['returns'] + $counts['extensions'];
 
         return $this->successResponse($counts);
@@ -84,20 +95,33 @@ class ConfirmationController extends Controller
      */
     public function pendingRegistrations(Request $request)
     {
-        $query = Member::pending()->where('account_type', 'member');
+        $query = Member::pending()
+            ->where('account_type', 'member')
+            ->with('membershipType');
 
         // Search
         if ($request->has('search')) {
             $search = $request->search;
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('email', 'like', "%{$search}%")
-                  ->orWhere('member_id', 'like', "%{$search}%");
+                    ->orWhere('email', 'like', "%{$search}%")
+                    ->orWhere('member_id', 'like', "%{$search}%");
             });
         }
 
         $perPage = $request->get('per_page', 15);
         $members = $query->orderBy('created_at', 'desc')->paginate($perPage);
+
+        $members->getCollection()->transform(function ($member) {
+            $data = $member->toArray();
+            if ($member->identity_card) {
+                $data['identity_card_url'] = url('/api/identities/'.basename($member->identity_card));
+            } else {
+                $data['identity_card_url'] = null;
+            }
+
+            return $data;
+        });
 
         return $this->paginatedResponse($members);
     }
@@ -111,7 +135,7 @@ class ConfirmationController extends Controller
             'member:id,member_id,name,email,phone,type',
             'book:id,title,author,cover,isbn',
         ])
-        ->where('status', 'pending');
+            ->where('status', 'pending');
 
         // Search
         if ($request->has('search')) {
@@ -119,12 +143,12 @@ class ConfirmationController extends Controller
             $query->where(function ($q) use ($search) {
                 $q->whereHas('member', function ($mq) use ($search) {
                     $mq->where('name', 'like', "%{$search}%")
-                       ->orWhere('member_id', 'like', "%{$search}%");
+                        ->orWhere('member_id', 'like', "%{$search}%");
                 })
-                ->orWhereHas('book', function ($bq) use ($search) {
-                    $bq->where('title', 'like', "%{$search}%")
-                       ->orWhere('isbn', 'like', "%{$search}%");
-                });
+                    ->orWhereHas('book', function ($bq) use ($search) {
+                        $bq->where('title', 'like', "%{$search}%")
+                            ->orWhere('isbn', 'like', "%{$search}%");
+                    });
             });
         }
 
@@ -143,7 +167,7 @@ class ConfirmationController extends Controller
             'member:id,member_id,name,email,phone,type',
             'book:id,title,author,cover,isbn',
         ])
-        ->where('status', 'waiting_return');
+            ->where('status', 'waiting_return');
 
         // Search
         if ($request->has('search')) {
@@ -151,11 +175,11 @@ class ConfirmationController extends Controller
             $query->where(function ($q) use ($search) {
                 $q->whereHas('member', function ($mq) use ($search) {
                     $mq->where('name', 'like', "%{$search}%")
-                       ->orWhere('member_id', 'like', "%{$search}%");
+                        ->orWhere('member_id', 'like', "%{$search}%");
                 })
-                ->orWhereHas('book', function ($bq) use ($search) {
-                    $bq->where('title', 'like', "%{$search}%");
-                });
+                    ->orWhereHas('book', function ($bq) use ($search) {
+                        $bq->where('title', 'like', "%{$search}%");
+                    });
             });
         }
 
@@ -183,7 +207,7 @@ class ConfirmationController extends Controller
             'borrowing.member:id,member_id,name',
             'borrowing.book:id,title,author',
         ])
-        ->pending();
+            ->pending();
 
         // Search
         if ($request->has('search')) {
@@ -192,9 +216,9 @@ class ConfirmationController extends Controller
                 $q->whereHas('borrowing.member', function ($mq) use ($search) {
                     $mq->where('name', 'like', "%{$search}%");
                 })
-                ->orWhereHas('borrowing.book', function ($bq) use ($search) {
-                    $bq->where('title', 'like', "%{$search}%");
-                });
+                    ->orWhereHas('borrowing.book', function ($bq) use ($search) {
+                        $bq->where('title', 'like', "%{$search}%");
+                    });
             });
         }
 

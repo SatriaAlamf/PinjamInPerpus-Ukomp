@@ -38,10 +38,17 @@ trait ApiResponse
 
     /**
      * Return paginated response
+     *
+     * @param  array<string,mixed>  $meta  Agregat tambahan (opsional). Kunci
+     *                                     'meta' hanya muncul bila diisi,
+     *                                     sehingga pemanggil lama tidak berubah.
      */
-    protected function paginatedResponse(LengthAwarePaginator $paginator, string $message = 'Success'): JsonResponse
-    {
-        return response()->json([
+    protected function paginatedResponse(
+        LengthAwarePaginator $paginator,
+        string $message = 'Success',
+        array $meta = []
+    ): JsonResponse {
+        $payload = [
             'success' => true,
             'message' => $message,
             'data' => $paginator->items(),
@@ -53,7 +60,13 @@ trait ApiResponse
                 'from' => $paginator->firstItem(),
                 'to' => $paginator->lastItem(),
             ],
-        ]);
+        ];
+
+        if ($meta !== []) {
+            $payload['meta'] = $meta;
+        }
+
+        return response()->json($payload);
     }
 
     /**

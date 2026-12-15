@@ -44,7 +44,7 @@ class NotificationContentBuilder
 
         return [
             'title' => 'Denda Keterlambatan Peminjaman',
-            'message' => "{$bookTitle} terlambat {$days} hari. Estimasi denda Rp " . number_format($fine, 0, ',', '.'),
+            'message' => "{$bookTitle} terlambat {$days} hari. Estimasi denda Rp ".number_format($fine, 0, ',', '.'),
             'email_subject' => "[PinjamInPerpus] Denda Keterlambatan - {$bookTitle}",
             'cta_text' => 'Lihat Detail Denda',
         ];
@@ -124,7 +124,7 @@ class NotificationContentBuilder
 
     private function formatDate(?string $date): string
     {
-        if (!$date) {
+        if (! $date) {
             return '-';
         }
 

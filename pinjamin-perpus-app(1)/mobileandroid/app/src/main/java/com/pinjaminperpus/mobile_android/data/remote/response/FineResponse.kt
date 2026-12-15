@@ -27,6 +27,13 @@ data class FineCaseResponse(
     @SerializedName("issued_at")
     val issuedAt: String? = null,
 
+    /**
+     * Tenggat pelunasan denda (fine_due_days). Null = tanpa tenggat.
+     * Dipakai untuk memberi tahu anggota kapan denda harus dilunasi.
+     */
+    @SerializedName("due_at")
+    val dueAt: String? = null,
+
     @SerializedName("borrowing_id")
     val borrowingId: Int? = null,
 
@@ -58,6 +65,20 @@ data class FineTransactionResponse(
     @SerializedName("method")
     val method: String,
 
+    /**
+     * `manual_method` hanya diisi untuk pembayaran yang dicatat staff
+     * (cash / transfer / debit / qris). Tanpa field ini, pembayaran tunai
+     * terbaca sebagai "MANUAL" dan metode aslinya tidak diketahui anggota.
+     */
+    @SerializedName("manual_method")
+    val manualMethod: String? = null,
+
+    /**
+     * Petugas yang memproses pembayaran manual (null untuk pembayaran online).
+     */
+    @SerializedName("processed_by_user")
+    val processedByUser: FineProcessorResponse? = null,
+
     @SerializedName("payment_code")
     val paymentCode: String,
 
@@ -72,6 +93,35 @@ data class FineTransactionResponse(
 
     @SerializedName("created_at")
     val createdAt: String? = null
+)
+
+/**
+ * Label metode pembayaran yang ramah anggota.
+ *
+ * Pembayaran manual bisa berupa tunai, transfer, kartu debit, atau QRIS —
+ * semuanya bernilai `method = "manual"` di API sehingga `manual_method`
+ * harus dibaca lebih dulu.
+ */
+fun FineTransactionResponse.methodLabel(): String = when (method.lowercase()) {
+    "manual" -> when (manualMethod?.lowercase()) {
+        "cash", "tunai" -> "Tunai"
+        "transfer" -> "Transfer bank"
+        "debit" -> "Kartu debit"
+        "qris" -> "QRIS"
+        null, "" -> "Manual (meja)"
+        else -> manualMethod!!.replaceFirstChar { it.uppercase() }
+    }
+    "midtrans" -> "Online (Midtrans)"
+    "xendit" -> "Online (Xendit)"
+    else -> method.uppercase()
+}
+
+data class FineProcessorResponse(
+    @SerializedName("id")
+    val id: Int = 0,
+
+    @SerializedName("name")
+    val name: String? = null
 )
 
 data class FineChargeResponse(
@@ -98,15 +148,9 @@ data class FinePaymentInitiationResponse(
     @SerializedName("order_id")
     val orderId: String,
 
-    @SerializedName("snap_token")
-    val snapToken: String? = null,
-
-    @SerializedName("redirect_url")
-    val redirectUrl: String? = null,
+    @SerializedName("invoice_url")
+    val invoiceUrl: String? = null,
 
     @SerializedName("expires_at")
-    val expiresAt: String? = null,
-
-    @SerializedName("client_key")
-    val clientKey: String? = null
+    val expiresAt: String? = null
 )

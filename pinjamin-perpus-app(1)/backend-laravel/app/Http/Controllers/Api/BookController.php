@@ -38,7 +38,7 @@ class BookController extends Controller
         // Sorting
         $sortBy = $request->get('sort_by', 'created_at');
         $sortOrder = $request->get('sort_order', 'desc');
-        
+
         if ($sortBy === 'popularity') {
             $query->withCount(['borrowings' => function ($q) {
                 $q->where('status', 'returned');
@@ -74,7 +74,7 @@ class BookController extends Controller
             'publisher' => 'required|string|max:255',
             'isbn' => 'required|string|max:20|unique:books,isbn',
             'category_id' => 'required|exists:categories,id',
-            'publish_year' => 'required|integer|min:1900|max:' . date('Y'),
+            'publish_year' => 'required|integer|min:1900|max:'.date('Y'),
             'stock' => 'required|integer|min:0',
             'description' => 'nullable|string',
             'cover' => 'nullable|string',
@@ -93,18 +93,13 @@ class BookController extends Controller
      */
     public function show(Book $book)
     {
-        $book->load(['category', 'reviews' => function ($query) {
-            $query->with('member:id,name,photo')
-                  ->notReported()
-                  ->latest()
-                  ->take(5);
-        }]);
+        $book->load(['category']);
 
         return $this->successResponse(array_merge($book->toArray(), [
             'available_stock' => $book->available_stock,
             'borrowed_count' => $book->borrowed_count,
             'average_rating' => $book->average_rating,
-            'total_reviews' => $book->reviews()->notReported()->count(),
+            'total_reviews' => $book->review_count,
         ]));
     }
 
@@ -117,9 +112,9 @@ class BookController extends Controller
             'title' => 'sometimes|string|max:255',
             'author' => 'sometimes|string|max:255',
             'publisher' => 'sometimes|string|max:255',
-            'isbn' => 'sometimes|string|max:20|unique:books,isbn,' . $book->id,
+            'isbn' => 'sometimes|string|max:20|unique:books,isbn,'.$book->id,
             'category_id' => 'sometimes|exists:categories,id',
-            'publish_year' => 'sometimes|integer|min:1900|max:' . date('Y'),
+            'publish_year' => 'sometimes|integer|min:1900|max:'.date('Y'),
             'stock' => 'sometimes|integer|min:0',
             'description' => 'sometimes|nullable|string',
             'cover' => 'sometimes|nullable|string',
@@ -168,9 +163,9 @@ class BookController extends Controller
         // Note: You need to install simplesoftwareio/simple-qrcode package
         try {
             $qrCode = base64_encode(QrCode::format('png')->size(300)->generate($qrData));
-            
+
             return $this->successResponse([
-                'qr_code' => 'data:image/png;base64,' . $qrCode,
+                'qr_code' => 'data:image/png;base64,'.$qrCode,
                 'book' => [
                     'id' => $book->id,
                     'title' => $book->title,
@@ -188,33 +183,6 @@ class BookController extends Controller
                 ],
             ]);
         }
-    }
-
-    /**
-     * Get book reviews
-     */
-    public function reviews(Request $request, Book $book)
-    {
-        $query = $book->reviews()
-            ->with('member:id,name,photo')
-            ->withCount(['likes', 'replies' => function ($q) {
-                $q->visible();
-            }])
-            ->notReported();
-
-        // Sorting - default sort by likes_count desc (most liked at top)
-        $sortBy = $request->get('sort_by', 'likes_count');
-        $sortOrder = $request->get('sort_order', 'desc');
-        $query->orderBy($sortBy, $sortOrder);
-        if ($sortBy !== 'created_at') {
-            $query->orderBy('created_at', 'desc');
-        }
-
-        // Pagination
-        $perPage = $request->get('per_page', 10);
-        $reviews = $query->paginate($perPage);
-
-        return $this->paginatedResponse($reviews);
     }
 
     /**
@@ -276,14 +244,33 @@ class BookController extends Controller
 
         $data = json_decode($request->qr_data, true);
 
-        if (!$data || !isset($data['id'])) {
-            // Try finding by ISBN directly
-            $book = Book::where('isbn', $request->qr_data)->first();
+        if (is_array($data)) {
+            // Label eksemplar membawa book_id (bukan id), jadi petakan dengan urutan:
+            // book_id -> id -> copy_code/ulid (via resolver) -> ISBN di dalam JSON.
+            $bookId = $data['book_id'] ?? $data['id'] ?? null;
+            $book = is_numeric($bookId) ? Book::find((int) $bookId) : null;
+
+            if (! $book) {
+                $resolved = app(\App\Services\Circulation\CopyQrResolver::class)
+                    ->resolve((string) $request->qr_data);
+                $book = $resolved['book'] ?? ($resolved['copy']?->book);
+            }
+
+            if (! $book && ! empty($data['isbn']) && is_string($data['isbn'])) {
+                $book = Book::where('isbn', $data['isbn'])->first();
+            }
         } else {
-            $book = Book::find($data['id']);
+            // Kode eksemplar / judul / ISBN dalam bentuk teks.
+            $resolved = app(\App\Services\Circulation\CopyQrResolver::class)
+                ->resolve((string) $request->qr_data);
+            $book = $resolved['book'] ?? ($resolved['copy']?->book);
+
+            if (! $book) {
+                $book = Book::where('isbn', $request->qr_data)->first();
+            }
         }
 
-        if (!$book) {
+        if (! $book) {
             return $this->notFoundResponse('Buku tidak ditemukan');
         }
 

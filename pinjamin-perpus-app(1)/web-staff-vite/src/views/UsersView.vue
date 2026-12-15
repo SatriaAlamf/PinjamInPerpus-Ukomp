@@ -3,6 +3,9 @@ import { ref, onMounted, watch } from 'vue'
 import { userService, type MobileUser } from '@/services'
 import { DataTable, BaseButton, BaseCard, BaseBadge, BaseSelect, SearchInput, ConfirmDialog } from '@/components/common'
 import { Ban, CheckCircle, RefreshCw } from 'lucide-vue-next'
+import { useAuthStore } from '@/stores/auth'
+
+const authStore = useAuthStore()
 
 const users = ref<MobileUser[]>([])
 const searchQuery = ref('')
@@ -185,7 +188,12 @@ watch([searchQuery, accountTypeFilter, statusFilter], () => {
 
         <template #actions="{ row }">
           <div class="flex items-center gap-1">
-            <BaseButton variant="ghost" size="sm" @click.stop="confirmToggleStatus(row)">
+            <BaseButton
+              v-if="authStore.hasPermission('users.status')"
+              variant="ghost"
+              size="sm"
+              @click.stop="confirmToggleStatus(row)"
+            >
               <Ban v-if="row.status !== 'blocked'" class="w-4 h-4 text-amber-600" />
               <CheckCircle v-else class="w-4 h-4 text-green-600" />
             </BaseButton>

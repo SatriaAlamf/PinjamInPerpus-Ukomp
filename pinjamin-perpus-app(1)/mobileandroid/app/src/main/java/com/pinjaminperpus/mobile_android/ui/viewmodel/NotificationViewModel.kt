@@ -8,9 +8,11 @@ import com.pinjaminperpus.mobile_android.data.local.AuthPreferences
 import com.pinjaminperpus.mobile_android.data.remote.ApiConfig
 import com.pinjaminperpus.mobile_android.data.remote.response.NotificationResponse
 import com.pinjaminperpus.mobile_android.data.remote.response.PaginationInfo
+import com.pinjaminperpus.mobile_android.data.remote.response.UnreadCountResponse
 import com.pinjaminperpus.mobile_android.data.repository.NotificationRepository
 import com.pinjaminperpus.mobile_android.notification.FcmTokenManager
 import com.pinjaminperpus.mobile_android.notification.NotificationHelper
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,27 +20,30 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * NotificationViewModel - manages notification state for NotificationScreen.
- * Integrates with Firebase Cloud Messaging (FCM) for real-time push notifications.
+ * NotificationViewModel — state halaman Notifikasi.
  *
- * Handles:
- * - FCM token registration + topic subscription
- * - Notification list (paginated)
- * - Unread count (for badge)
- * - Mark as read (single + all)
- * - Delete notification
- * - Clear read notifications
- * - Fallback polling for new notifications (every 60s instead of 30s with FCM)
+ * Semua operasi memakai endpoint yang sudah ada:
+ * - GET    mobile/notifications                (list + filter category/is_read)
+ * - GET    mobile/notifications/unread-count   (badge total + per kategori)
+ * - POST   mobile/notifications/{id}/read
+ * - POST   mobile/notifications/read-all       (opsional kategori)
+ * - DELETE mobile/notifications/{id}
+ *
+ * Aksi massal dijalankan sebagai rangkaian panggilan per-notifikasi karena
+ * backend belum punya endpoint bulk delete / bulk read per id.
  */
 class NotificationViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         private const val TAG = "NotificationVM"
-        // Longer polling interval since FCM handles real-time; this is just a safety net
+
+        /** Jaring pengaman bila FCM tidak sampai; FCM tetap jalur utama. */
         private const val POLLING_INTERVAL_MS = 60_000L
         private const val BROADCAST_TOPIC = "all_members"
+        private const val PAGE_SIZE = 20
     }
 
     private val authPreferences = AuthPreferences(application.applicationContext)
@@ -46,7 +51,7 @@ class NotificationViewModel(application: Application) : AndroidViewModel(applica
     private val notificationRepository = NotificationRepository(apiService)
     private val notificationHelper = NotificationHelper(application.applicationContext)
 
-    // ==================== NOTIFICATION LIST ====================
+    // ==================== DAFTAR NOTIFIKASI ====================
 
     private val _notifications = MutableStateFlow<List<NotificationResponse>>(emptyList())
     val notifications: StateFlow<List<NotificationResponse>> = _notifications.asStateFlow()
@@ -60,12 +65,18 @@ class NotificationViewModel(application: Application) : AndroidViewModel(applica
     private val _isLoadingMore = MutableStateFlow(false)
     val isLoadingMore: StateFlow<Boolean> = _isLoadingMore.asStateFlow()
 
-    // ==================== UNREAD COUNT ====================
+    private val _loadMoreError = MutableStateFlow<String?>(null)
+    val loadMoreError: StateFlow<String?> = _loadMoreError.asStateFlow()
+
+    // ==================== HITUNGAN BELUM DIBACA ====================
 
     private val _unreadCount = MutableStateFlow(0)
     val unreadCount: StateFlow<Int> = _unreadCount.asStateFlow()
 
-    // ==================== UI STATE ====================
+    private val _unreadCounts = MutableStateFlow(UnreadCountResponse())
+    val unreadCounts: StateFlow<UnreadCountResponse> = _unreadCounts.asStateFlow()
+
+    // ==================== STATE UI ====================
 
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
@@ -76,15 +87,26 @@ class NotificationViewModel(application: Application) : AndroidViewModel(applica
     private val _isProcessing = MutableStateFlow(false)
     val isProcessing: StateFlow<Boolean> = _isProcessing.asStateFlow()
 
-    // ==================== FILTER STATE ====================
+    // ==================== FILTER ====================
+
+    private val _unreadOnly = MutableStateFlow(false)
+    val unreadOnly: StateFlow<Boolean> = _unreadOnly.asStateFlow()
 
     private val _selectedFilter = MutableStateFlow<String?>(null)
     val selectedFilter: StateFlow<String?> = _selectedFilter.asStateFlow()
 
+    private val _selectedCategory = MutableStateFlow<String?>(null)
+    val selectedCategory: StateFlow<String?> = _selectedCategory.asStateFlow()
+
+    // ==================== SOROTAN DARI PUSH ====================
+
+    private val _highlightId = MutableStateFlow<Int?>(null)
+    val highlightId: StateFlow<Int?> = _highlightId.asStateFlow()
+
     private var currentPage = 1
     private var pollingJob: Job? = null
 
-    // Track IDs of notifications we've already shown as push notifications
+    /** ID yang sudah ditampilkan sebagai notifikasi sistem, agar tidak dobel oleh polling. */
     private val shownPushNotificationIds = mutableSetOf<Int>()
 
     init {
@@ -94,33 +116,23 @@ class NotificationViewModel(application: Application) : AndroidViewModel(applica
         startPolling()
     }
 
-    // ==================== FCM REGISTRATION ====================
+    // ==================== FCM ====================
 
-    /**
-     * Register FCM token with backend and subscribe to broadcast topic.
-     * Called once on ViewModel init.
-     */
     private fun registerFcmToken() {
         viewModelScope.launch {
             try {
-                // Ensure FCM token is synced with backend
                 FcmTokenManager.ensureTokenSynced(getApplication())
-
-                // Subscribe to broadcast topic for all-member announcements
                 FcmTokenManager.subscribeToTopic(BROADCAST_TOPIC)
-
-                Log.d(TAG, "FCM token registered and subscribed to '$BROADCAST_TOPIC' topic")
+                Log.d(TAG, "FCM token registered and subscribed to '$BROADCAST_TOPIC'")
             } catch (e: Exception) {
                 Log.e(TAG, "Error registering FCM token", e)
             }
         }
     }
 
-    // ==================== LOAD DATA ====================
+    // ==================== MUAT DATA ====================
 
-    /**
-     * Load notifications from API (first page / refresh)
-     */
+    /** Muat halaman pertama (default) atau segarkan daftar. */
     fun loadNotifications(refresh: Boolean = true) {
         if (refresh) {
             currentPage = 1
@@ -129,20 +141,22 @@ class NotificationViewModel(application: Application) : AndroidViewModel(applica
         viewModelScope.launch {
             _isLoading.value = true
             _error.value = null
+            _loadMoreError.value = null
 
             val result = notificationRepository.getNotifications(
+                isRead = if (_unreadOnly.value) false else null,
                 type = _selectedFilter.value,
-                perPage = 20,
+                category = _selectedCategory.value,
+                perPage = PAGE_SIZE,
                 page = currentPage
             )
 
-            result.onSuccess { (notifications, pagination) ->
+            result.onSuccess { (items, pagination) ->
                 if (refresh || currentPage == 1) {
-                    // Mark existing notification IDs to avoid showing them as push
-                    notifications.forEach { shownPushNotificationIds.add(it.id) }
-                    _notifications.value = notifications
+                    items.forEach { shownPushNotificationIds.add(it.id) }
+                    _notifications.value = items
                 } else {
-                    _notifications.value = _notifications.value + notifications
+                    _notifications.value = _notifications.value + items
                 }
                 _pagination.value = pagination
             }.onFailure { exception ->
@@ -153,83 +167,88 @@ class NotificationViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    /**
-     * Load more notifications (next page)
-     */
+    /** Muat halaman berikutnya; kegagalan ditampilkan di footer, bukan layar penuh. */
     fun loadMore() {
         val pag = _pagination.value ?: return
         if (currentPage >= pag.lastPage) return
-        if (_isLoadingMore.value) return
+        if (_isLoadingMore.value || _isLoading.value) return
 
-        currentPage++
+        val nextPage = currentPage + 1
         viewModelScope.launch {
             _isLoadingMore.value = true
+            _loadMoreError.value = null
 
             val result = notificationRepository.getNotifications(
+                isRead = if (_unreadOnly.value) false else null,
                 type = _selectedFilter.value,
-                perPage = 20,
-                page = currentPage
+                category = _selectedCategory.value,
+                perPage = PAGE_SIZE,
+                page = nextPage
             )
 
-            result.onSuccess { (notifications, pagination) ->
-                _notifications.value = _notifications.value + notifications
+            result.onSuccess { (items, pagination) ->
+                currentPage = nextPage
+                _notifications.value = _notifications.value + items
                 _pagination.value = pagination
-            }.onFailure {
-                currentPage-- // Reset page on failure
+            }.onFailure { exception ->
+                _loadMoreError.value = exception.message ?: "Gagal memuat notifikasi berikutnya"
             }
 
             _isLoadingMore.value = false
         }
     }
 
-    /**
-     * Load unread count for badge
-     */
+    /** Segarkan daftar + hitungan badge sekaligus (pull-to-refresh). */
+    fun refresh() {
+        loadNotifications(refresh = true)
+        loadUnreadCount()
+    }
+
     fun loadUnreadCount() {
         viewModelScope.launch {
-            val result = notificationRepository.getUnreadCount()
-            result.onSuccess { count ->
-                _unreadCount.value = count
+            val result = notificationRepository.getUnreadCounts()
+            result.onSuccess { counts ->
+                _unreadCounts.value = counts
+                _unreadCount.value = counts.unreadCount
             }
         }
     }
 
-    // ==================== ACTIONS ====================
+    // ==================== AKSI ====================
 
-    /**
-     * Mark a single notification as read
-     */
     fun markAsRead(notificationId: Int) {
         viewModelScope.launch {
             val result = notificationRepository.markAsRead(notificationId)
-            result.onSuccess { updatedNotification ->
-                // Update the notification in the local list
+            result.onSuccess {
                 _notifications.value = _notifications.value.map { notif ->
                     if (notif.id == notificationId) notif.copy(isRead = true) else notif
                 }
-                // Decrease unread count
-                if (_unreadCount.value > 0) {
-                    _unreadCount.value -= 1
-                }
+                loadUnreadCount()
+                // Pada filter "Belum dibaca" item ini tidak boleh tersisa di daftar.
+                if (_unreadOnly.value) loadNotifications(refresh = true)
             }.onFailure { exception ->
                 _error.value = exception.message
             }
         }
     }
 
-    /**
-     * Mark all notifications as read
-     */
     fun markAllAsRead() {
         viewModelScope.launch {
             _isProcessing.value = true
 
-            val result = notificationRepository.markAllAsRead()
+            val result = notificationRepository.markAllAsRead(category = _selectedCategory.value)
             result.onSuccess {
-                // Update all local notifications to read
                 _notifications.value = _notifications.value.map { it.copy(isRead = true) }
                 _unreadCount.value = 0
+                _unreadCounts.value = _unreadCounts.value.copy(
+                    unreadCount = 0,
+                    total = 0,
+                    community = if (_selectedCategory.value == null || _selectedCategory.value == "community") 0 else _unreadCounts.value.community,
+                    library = if (_selectedCategory.value == null || _selectedCategory.value == "library") 0 else _unreadCounts.value.library,
+                    system = if (_selectedCategory.value == null || _selectedCategory.value == "system") 0 else _unreadCounts.value.system
+                )
                 _successMessage.value = "Semua notifikasi ditandai sudah dibaca"
+                if (_unreadOnly.value) loadNotifications(refresh = true)
             }.onFailure { exception ->
                 _error.value = exception.message
             }
@@ -238,78 +257,143 @@ class NotificationViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    /**
-     * Delete a notification
-     */
-    fun deleteNotification(notificationId: Int) {
-        viewModelScope.launch {
-            val wasUnread = _notifications.value.find { it.id == notificationId }?.isRead == false
-
-            val result = notificationRepository.deleteNotification(notificationId)
-            result.onSuccess {
-                _notifications.value = _notifications.value.filter { it.id != notificationId }
-                if (wasUnread && _unreadCount.value > 0) {
-                    _unreadCount.value -= 1
-                }
-                _successMessage.value = "Notifikasi berhasil dihapus"
-            }.onFailure { exception ->
-                _error.value = exception.message
-            }
+    /** Tandai beberapa notifikasi terpilih sebagai dibaca (satu panggilan per id). */
+    fun markSelectedAsRead(ids: Collection<Int>) {
+        val targets = _notifications.value.filter { it.id in ids && !it.isRead }.map { it.id }
+        if (targets.isEmpty()) {
+            _successMessage.value = "Notifikasi terpilih sudah dibaca"
+            return
         }
-    }
 
-    /**
-     * Clear all read notifications
-     */
-    fun clearReadNotifications() {
         viewModelScope.launch {
             _isProcessing.value = true
 
-            val result = notificationRepository.clearReadNotifications()
-            result.onSuccess {
-                _notifications.value = _notifications.value.filter { !it.isRead }
-                _successMessage.value = "Notifikasi yang sudah dibaca berhasil dihapus"
-            }.onFailure { exception ->
-                _error.value = exception.message
+            var done = 0
+            var failed = 0
+            for (id in targets) {
+                notificationRepository.markAsRead(id)
+                    .onSuccess {
+                        done++
+                        _notifications.value = _notifications.value.map { notif ->
+                            if (notif.id == id) notif.copy(isRead = true) else notif
+                        }
+                    }
+                    .onFailure { failed++ }
             }
 
+            loadUnreadCount()
             _isProcessing.value = false
+            if (_unreadOnly.value) loadNotifications(refresh = true)
+
+            _successMessage.value = when {
+                failed == 0 -> "$done notifikasi ditandai sudah dibaca"
+                done == 0 -> "Gagal menandai notifikasi. Periksa koneksi lalu coba lagi."
+                else -> "$done notifikasi ditandai, $failed gagal"
+            }
         }
     }
 
-    /**
-     * Set filter and reload
-     */
+    fun deleteNotification(notificationId: Int) {
+        viewModelScope.launch {
+            val result = notificationRepository.deleteNotification(notificationId)
+            result.onSuccess {
+                _notifications.value = _notifications.value.filter { it.id != notificationId }
+                loadUnreadCount()
+                _successMessage.value = "Notifikasi dihapus"
+            }.onFailure { exception ->
+                _error.value = exception.message
+            }
+        }
+    }
+
+    /** Hapus beberapa notifikasi terpilih (satu panggilan per id). */
+    fun deleteSelected(ids: Collection<Int>) {
+        if (ids.isEmpty()) return
+
+        viewModelScope.launch {
+            _isProcessing.value = true
+
+            var done = 0
+            val removed = mutableSetOf<Int>()
+            for (id in ids) {
+                notificationRepository.deleteNotification(id).onSuccess {
+                    done++
+                    removed.add(id)
+                }
+            }
+
+            if (removed.isNotEmpty()) {
+                _notifications.value = _notifications.value.filter { it.id !in removed }
+            }
+            loadUnreadCount()
+            _isProcessing.value = false
+
+            _successMessage.value = if (done == ids.size) {
+                "$done notifikasi dihapus"
+            } else {
+                "$done dari ${ids.size} notifikasi dihapus"
+            }
+        }
+    }
+
+    // ==================== FILTER ====================
+
+    fun setUnreadOnly(enabled: Boolean) {
+        if (_unreadOnly.value == enabled) return
+        _unreadOnly.value = enabled
+        loadNotifications(refresh = true)
+    }
+
     fun setFilter(type: String?) {
         _selectedFilter.value = type
         loadNotifications(refresh = true)
     }
 
+    fun setCategory(category: String?) {
+        if (_selectedCategory.value == category) return
+        _selectedCategory.value = category
+        loadNotifications(refresh = true)
+    }
+
+    fun clearFilters() {
+        _unreadOnly.value = false
+        _selectedCategory.value = null
+        loadNotifications(refresh = true)
+    }
+
+    // ==================== SOROTAN NOTIFIKASI DARI PUSH ====================
+
     /**
-     * Clear error message
+     * Dipanggil saat halaman dibuka dari notifikasi sistem: sorot kartu terkait
+     * dan tandai sudah dibaca (bila belum).
      */
+    fun focusNotification(notificationId: Int) {
+        _highlightId.value = notificationId
+        val target = _notifications.value.firstOrNull { it.id == notificationId }
+        if (target != null && !target.isRead) {
+            markAsRead(notificationId)
+        }
+    }
+
+    fun clearHighlight() {
+        _highlightId.value = null
+    }
+
+    // ==================== PESAN ====================
+
     fun clearError() {
         _error.value = null
     }
 
-    /**
-     * Clear success message
-     */
     fun clearSuccessMessage() {
         _successMessage.value = null
     }
 
     // ==================== POLLING ====================
 
-    /**
-     * Start fallback polling for new notifications.
-     * With FCM active, polling serves as a safety net (every 60s).
-     * Without FCM, this ensures notifications still appear (graceful degradation).
-     */
     private fun startPolling() {
         pollingJob?.cancel()
         pollingJob = viewModelScope.launch {
-            // Initial delay
             delay(POLLING_INTERVAL_MS)
 
             while (isActive) {
@@ -319,38 +403,29 @@ class NotificationViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    /**
-     * Poll for new notifications and trigger system push for new ones
-     */
     private suspend fun pollForNewNotifications() {
         val previousUnread = _unreadCount.value
 
-        // Fetch latest unread count
-        val countResult = notificationRepository.getUnreadCount()
-        countResult.onSuccess { newCount ->
+        notificationRepository.getUnreadCount().onSuccess { newCount ->
             _unreadCount.value = newCount
 
-            // If there are new unread notifications, fetch the latest ones
             if (newCount > previousUnread) {
-                val result = notificationRepository.getNotifications(
-                    isRead = false,
-                    perPage = 5,
-                    page = 1
-                )
-                result.onSuccess { (newNotifications, _) ->
-                    newNotifications.forEach { notification ->
-                        if (notification.id !in shownPushNotificationIds) {
-                            shownPushNotificationIds.add(notification.id)
-                            // Show system push notification
-                            notificationHelper.showNotification(notification)
+                notificationRepository.getNotifications(isRead = false, perPage = 5, page = 1)
+                    .onSuccess { (newNotifications, _) ->
+                        newNotifications.forEach { notification ->
+                            if (notification.id !in shownPushNotificationIds) {
+                                shownPushNotificationIds.add(notification.id)
+                                // Tampilan tray memuat ikon dari jaringan: jangan di main thread.
+                                withContext(Dispatchers.IO) {
+                                    notificationHelper.showNotification(notification)
+                                }
+                            }
+                        }
+
+                        if (_notifications.value.isNotEmpty()) {
+                            loadNotifications(refresh = true)
                         }
                     }
-
-                    // Also refresh the main list if user is viewing notifications
-                    if (_notifications.value.isNotEmpty()) {
-                        loadNotifications(refresh = true)
-                    }
-                }
             }
         }
     }

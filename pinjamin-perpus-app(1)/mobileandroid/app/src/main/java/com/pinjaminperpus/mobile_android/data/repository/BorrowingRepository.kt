@@ -20,6 +20,33 @@ class BorrowingRepository(
     private val apiService: ApiService
 ) {
 
+    /**
+     * Ambil pesan `message` dari body galat backend (trait ApiResponse).
+     *
+     * Tanpa ini layar hanya bisa menulis "Gagal memuat …: 403", padahal backend
+     * memberi alasan yang menentukan tindakan pengguna, mis.
+     * "Fitur ini hanya untuk member aktif…" atau "Akun Anda diblokir otomatis
+     * karena denda belum dibayar…".
+     */
+    private fun errorMessage(response: retrofit2.Response<*>, fallback: String): String {
+        val raw = try {
+            response.errorBody()?.string()
+        } catch (_: Exception) {
+            null
+        }
+
+        if (!raw.isNullOrBlank()) {
+            try {
+                val message = org.json.JSONObject(raw).optString("message")
+                if (message.isNotBlank()) return message
+            } catch (_: Exception) {
+                // Body bukan JSON — pakai pesan cadangan.
+            }
+        }
+
+        return if (response.code() == 401) "Silakan login terlebih dahulu" else fallback
+    }
+
     // ==================== FINE CASES ====================
 
     suspend fun getFineCases(
@@ -37,13 +64,19 @@ class BorrowingRepository(
                     Result.failure(Exception(body?.message ?: "Gagal memuat data denda"))
                 }
             } else {
-                Result.failure(Exception("Gagal memuat data denda: ${response.code()}"))
+                Result.failure(
+                    Exception(errorMessage(response, "Gagal memuat data denda: ${response.code()}"))
+                )
             }
         } catch (e: Exception) {
             Result.failure(Exception("Tidak dapat terhubung ke server"))
         }
     }
 
+    /**
+     * Siapkan transaksi Midtrans Snap (sandbox/production mengikuti server).
+     * Balasan memuat `redirect_url` halaman pembayaran Midtrans.
+     */
     suspend fun createFineMidtransPayment(fineCaseId: Int): Result<FinePaymentInitiationResponse> {
         return try {
             val response = apiService.createFineMidtransPayment(fineCaseId)
@@ -55,7 +88,14 @@ class BorrowingRepository(
                     Result.failure(Exception(body?.message ?: "Gagal membuat transaksi pembayaran"))
                 }
             } else {
-                Result.failure(Exception("Gagal membuat transaksi pembayaran: ${response.code()}"))
+                Result.failure(
+                    Exception(
+                        errorMessage(
+                            response,
+                            "Gagal menyiapkan pembayaran denda: ${response.code()}"
+                        )
+                    )
+                )
             }
         } catch (e: Exception) {
             Result.failure(Exception("Tidak dapat terhubung ke server"))
@@ -79,10 +119,7 @@ class BorrowingRepository(
                     Result.failure(Exception(body?.message ?: "Gagal memuat peminjaman aktif"))
                 }
             } else {
-                val errorMsg = when (response.code()) {
-                    401 -> "Silakan login terlebih dahulu"
-                    else -> "Gagal memuat peminjaman aktif: ${response.code()}"
-                }
+                val errorMsg = errorMessage(response, "Gagal memuat peminjaman aktif: ${response.code()}")
                 Result.failure(Exception(errorMsg))
             }
         } catch (e: Exception) {
@@ -108,10 +145,7 @@ class BorrowingRepository(
                     Result.failure(Exception(body?.message ?: "Gagal memuat riwayat peminjaman"))
                 }
             } else {
-                val errorMsg = when (response.code()) {
-                    401 -> "Silakan login terlebih dahulu"
-                    else -> "Gagal memuat riwayat: ${response.code()}"
-                }
+                val errorMsg = errorMessage(response, "Gagal memuat riwayat: ${response.code()}")
                 Result.failure(Exception(errorMsg))
             }
         } catch (e: Exception) {
@@ -141,7 +175,9 @@ class BorrowingRepository(
                     Result.failure(Exception(body?.message ?: "Gagal memuat peminjaman"))
                 }
             } else {
-                Result.failure(Exception("Gagal memuat peminjaman: ${response.code()}"))
+                Result.failure(
+                    Exception(errorMessage(response, "Gagal memuat peminjaman: ${response.code()}"))
+                )
             }
         } catch (e: Exception) {
             Result.failure(Exception("Tidak dapat terhubung ke server"))
@@ -188,7 +224,9 @@ class BorrowingRepository(
                     Result.failure(Exception(body?.message ?: "Gagal memuat statistik"))
                 }
             } else {
-                Result.failure(Exception("Gagal memuat statistik: ${response.code()}"))
+                Result.failure(
+                    Exception(errorMessage(response, "Gagal memuat statistik: ${response.code()}"))
+                )
             }
         } catch (e: Exception) {
             Result.failure(Exception("Tidak dapat terhubung ke server"))
@@ -204,9 +242,9 @@ class BorrowingRepository(
      *
      * Equivalent to web-staff: borrowingService.createBorrowing() but for mobile member
      */
-    suspend fun requestBorrow(bookId: Int): Result<BorrowRequestResponse> {
+    suspend fun requestBorrow(bookId: Int, copyCode: String? = null): Result<BorrowRequestResponse> {
         return try {
-            val response = apiService.requestBorrow(BorrowRequestBody(bookId = bookId))
+            val response = apiService.requestBorrow(BorrowRequestBody(bookId = bookId, copyCode = copyCode))
             if (response.isSuccessful) {
                 val body = response.body()
                 if (body != null && body.success && body.data != null) {

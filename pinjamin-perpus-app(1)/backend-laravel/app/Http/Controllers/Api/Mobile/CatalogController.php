@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\Book;
 use App\Models\BookFavorite;
 use App\Models\Category;
-use App\Models\ReviewLike;
 use App\Traits\ApiResponse;
 use Illuminate\Http\Request;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -46,6 +45,7 @@ class CatalogController extends Controller
     public function categories()
     {
         $categories = Category::withCount('books')
+            ->orderBy('sort_order', 'asc')
             ->orderBy('name', 'asc')
             ->get();
 
@@ -72,16 +72,14 @@ class CatalogController extends Controller
         // Sorting
         $sortBy = $request->get('sort_by', 'title');
         $sortOrder = $request->get('sort_order', 'asc');
-        
+
         if ($sortBy === 'popularity') {
             $query->withCount(['borrowings' => function ($q) {
                 $q->where('status', 'returned');
             }])->orderBy('borrowings_count', $sortOrder);
         } elseif ($sortBy === 'rating') {
-            // Sort by average rating
-            $query->withAvg(['reviews' => function ($q) {
-                $q->where('is_reported', false);
-            }], 'rating')->orderBy('reviews_avg_rating', $sortOrder);
+            // Sort by average rating (kolom agregat rating_avg)
+            $query->orderBy('rating_avg', $sortOrder);
         } else {
             $query->orderBy($sortBy, $sortOrder);
         }
@@ -112,23 +110,8 @@ class CatalogController extends Controller
 
         $query = Book::with('category:id,name')->search($request->q);
 
-        // Filter by category
-        if ($request->has('category_id')) {
-            $query->where('category_id', $request->category_id);
-        }
-
-        // Filter by availability
-        if ($request->has('available') && $request->boolean('available')) {
-            $query->whereRaw('stock > (SELECT COUNT(*) FROM borrowings WHERE borrowings.book_id = books.id AND borrowings.status IN ("active", "pending", "overdue"))');
-        }
-
-        // Sorting
-        $sortBy = $request->get('sort_by', 'relevance');
-        $sortOrder = $request->get('sort_order', 'desc');
-        
-        if ($sortBy !== 'relevance') {
-            $query->orderBy($sortBy, $sortOrder);
-        }
+        $this->applyCatalogFilters($query, $request);
+        $this->applyCatalogSort($query, $request);
 
         // Pagination
         $perPage = $request->get('per_page', 20);
@@ -142,7 +125,42 @@ class CatalogController extends Controller
             ]);
         });
 
-        return $this->paginatedResponse($books);
+        // Jelajah: hasil pembaca (profil publik yang cocok dengan query).
+        $readers = \App\Models\UserProfile::query()
+            ->where('profile_visibility', 'public')
+            ->where(function ($q) use ($request) {
+                $term = '%'.str_replace(['%', '_'], ['\\%', '\\_'], $request->q).'%';
+                $q->where('username', 'like', $term)
+                    ->orWhere('display_name', 'like', $term);
+            })
+            ->whereHas('user', fn ($u) => $u->where('status', 'active'))
+            ->limit(5)
+            ->get(['user_id', 'username', 'display_name', 'avatar_path'])
+            ->map(fn ($profile) => [
+                'user_id' => $profile->user_id,
+                'username' => $profile->username,
+                'display_name' => $profile->display_name,
+                'avatar_url' => $profile->avatar_path
+                    ? \Illuminate\Support\Facades\Storage::disk('public')->url($profile->avatar_path)
+                    : null,
+            ])
+            ->values()
+            ->all();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'OK',
+            'data' => $books->items(),
+            'readers' => $readers,
+            'pagination' => [
+                'current_page' => $books->currentPage(),
+                'last_page' => $books->lastPage(),
+                'per_page' => $books->perPage(),
+                'total' => $books->total(),
+                'from' => $books->firstItem(),
+                'to' => $books->lastItem(),
+            ],
+        ]);
     }
 
     /**
@@ -152,135 +170,46 @@ class CatalogController extends Controller
     {
         $book->load('category:id,name');
 
-        // Get recent reviews with likes and replies count (sorted by most liked)
-        $recentReviews = $book->reviews()
-            ->with('member:id,name,photo')
-            ->withCount(['likes', 'replies' => function ($q) {
-                $q->visible();
-            }])
-            ->notReported()
-            ->orderBy('likes_count', 'desc')
-            ->orderBy('created_at', 'desc')
-            ->take(5)
-            ->get();
-
-        // Check if current user can review and check favorite status
         $member = $this->resolveOptionalMember(request());
-        $canReview = false;
-        $memberReview = null;
         $isFavorited = false;
         $hasActiveBorrowing = false;
 
         if ($member) {
+            $memberModel = $member->member;
+
             // Check if has active borrowing
-            $hasActiveBorrowing = $member->borrowings()
+            $hasActiveBorrowing = $memberModel?->borrowings()
                 ->where('book_id', $book->id)
                 ->whereIn('status', ['active', 'pending', 'overdue'])
                 ->exists();
 
-            // Check if has borrowed and returned
-            $hasBorrowed = $member->borrowings()
-                ->where('book_id', $book->id)
-                ->where('status', 'returned')
-                ->exists();
-
-            // Check if already reviewed
-            $memberReview = $book->reviews()
-                ->where('member_id', $member->id)
-                ->withCount(['likes', 'replies' => function ($q) {
-                    $q->visible();
-                }])
-                ->first();
-
-            $canReview = $hasBorrowed && !$memberReview;
-
             // Check favorite status
-            $isFavorited = BookFavorite::where('member_id', $member->id)
+            $isFavorited = BookFavorite::where('member_id', $memberModel?->id)
                 ->where('book_id', $book->id)
                 ->exists();
-
-            // Mark which reviews the member has liked
-            $likedReviewIds = ReviewLike::where('member_id', $member->id)
-                ->whereIn('review_id', $recentReviews->pluck('id'))
-                ->pluck('review_id')
-                ->toArray();
-
-            $recentReviews->transform(function ($review) use ($likedReviewIds) {
-                $review->is_liked = in_array($review->id, $likedReviewIds);
-                return $review;
-            });
         }
 
+        $availability = CopyController::availability($book);
+
+        // Rating & ulasan kini dilayani endpoint Social Reading terpisah:
+        // GET /catalog/books/{book}/ratings dan GET /catalog/books/{book}/comments.
         return $this->successResponse([
             'book' => array_merge($book->toArray(), [
                 'available_stock' => $book->available_stock,
+                'copies_total' => $availability['total'],
+                'copies_available' => $availability['available'],
+                'copies_maintenance' => $availability['maintenance'],
+                // Blueprint Fase 8: payload aditif untuk badge tunggal.
+                'copies_on_loan' => $availability['on_loan'],
                 'borrowed_count' => $book->borrowed_count,
                 'average_rating' => $book->average_rating,
-                'total_reviews' => $book->reviews()->notReported()->count(),
+                'total_reviews' => $book->review_count,
                 'favorite_count' => $book->favorites()->count(),
             ]),
-            'reviews' => [
-                'recent' => $recentReviews,
-                'rating_distribution' => [
-                    5 => $book->reviews()->notReported()->where('rating', 5)->count(),
-                    4 => $book->reviews()->notReported()->where('rating', 4)->count(),
-                    3 => $book->reviews()->notReported()->where('rating', 3)->count(),
-                    2 => $book->reviews()->notReported()->where('rating', 2)->count(),
-                    1 => $book->reviews()->notReported()->where('rating', 1)->count(),
-                ],
-            ],
-            'member_review' => $memberReview,
-            'can_review' => $canReview,
+            'copies_availability' => $availability,
             'has_active_borrowing' => $hasActiveBorrowing,
             'is_favorited' => $isFavorited,
         ]);
-    }
-
-    /**
-     * Get all reviews for a book
-     */
-    public function bookReviews(Request $request, Book $book)
-    {
-        $query = $book->reviews()
-            ->with('member:id,name,photo')
-            ->withCount(['likes', 'replies' => function ($q) {
-                $q->visible();
-            }])
-            ->notReported();
-
-        // Filter by rating
-        if ($request->has('rating')) {
-            $query->where('rating', $request->rating);
-        }
-
-        // Sorting - default sort by likes_count desc (most liked at top)
-        $sortBy = $request->get('sort_by', 'likes_count');
-        $sortOrder = $request->get('sort_order', 'desc');
-        $query->orderBy($sortBy, $sortOrder);
-        // Secondary sort by created_at for reviews with same likes count
-        if ($sortBy !== 'created_at') {
-            $query->orderBy('created_at', 'desc');
-        }
-
-        // Pagination
-        $perPage = $request->get('per_page', 10);
-        $reviews = $query->paginate($perPage);
-
-        // Check likes status for authenticated member
-        $member = $this->resolveOptionalMember($request);
-        if ($member) {
-            $likedReviewIds = ReviewLike::where('member_id', $member->id)
-                ->whereIn('review_id', $reviews->pluck('id'))
-                ->pluck('review_id')
-                ->toArray();
-
-            $reviews->getCollection()->transform(function ($review) use ($likedReviewIds) {
-                $review->is_liked = in_array($review->id, $likedReviewIds);
-                return $review;
-            });
-        }
-
-        return $this->paginatedResponse($reviews);
     }
 
     /**
@@ -304,7 +233,7 @@ class CatalogController extends Controller
             $book = Book::where('isbn', $request->qr_data)->first();
         }
 
-        if (!$book) {
+        if (! $book) {
             return $this->notFoundResponse('Buku tidak ditemukan');
         }
 
@@ -322,6 +251,10 @@ class CatalogController extends Controller
             ->withCount(['borrowings' => function ($q) {
                 $q->where('status', 'returned');
             }])
+            // Jumlah peminjaman bulan berjalan, dipakai label "N× dipinjam bulan ini".
+            ->withCount(['borrowings as borrowings_this_month' => function ($q) {
+                $q->where('created_at', '>=', now()->startOfMonth());
+            }])
             ->orderBy('borrowings_count', 'desc')
             ->take($limit)
             ->get()
@@ -333,6 +266,105 @@ class CatalogController extends Controller
             });
 
         return $this->successResponse($books);
+    }
+
+    /**
+     * Filter katalog bersama untuk pencarian dan daftar semua buku.
+     * Semua parameter berasal dari kolom nyata tabel `books`.
+     */
+    private function applyCatalogFilters($query, Request $request): void
+    {
+        if ($request->filled('category_id')) {
+            $query->where('category_id', (int) $request->get('category_id'));
+        }
+
+        if ($request->has('available') && $request->boolean('available')) {
+            $query->whereRaw('stock > (SELECT COUNT(*) FROM borrowings WHERE borrowings.book_id = books.id AND borrowings.status IN ("active", "pending", "overdue"))');
+        }
+
+        if ($request->filled('language')) {
+            $query->where('language', $request->get('language'));
+        }
+
+        if ($request->filled('year_from')) {
+            $query->where('publish_year', '>=', (int) $request->get('year_from'));
+        }
+
+        if ($request->filled('year_to')) {
+            $query->where('publish_year', '<=', (int) $request->get('year_to'));
+        }
+
+        if ($request->filled('pages_min')) {
+            $query->where('pages', '>=', (int) $request->get('pages_min'));
+        }
+
+        if ($request->filled('pages_max')) {
+            $query->where('pages', '<=', (int) $request->get('pages_max'));
+        }
+
+        if ($request->filled('author')) {
+            $query->where('author', 'like', '%'.$request->get('author').'%');
+        }
+
+        if ($request->filled('publisher')) {
+            $query->where('publisher', 'like', '%'.$request->get('publisher').'%');
+        }
+    }
+
+    /**
+     * Urutan katalog. "relevance" dibiarkan ke pencarian teks (tanpa orderBy).
+     * "popular" memakai hitungan relasi, bukan kolom.
+     */
+    private function applyCatalogSort($query, Request $request): void
+    {
+        $sortBy = (string) $request->get('sort_by', 'relevance');
+        $sortOrder = $request->get('sort_order', 'desc') === 'asc' ? 'asc' : 'desc';
+
+        switch ($sortBy) {
+            case 'relevance':
+                break;
+            case 'popular':
+                $query->withCount('borrowings')->orderBy('borrowings_count', 'desc');
+                break;
+            case 'rating':
+                $query->orderBy('rating_avg', 'desc')->orderBy('rating_count', 'desc');
+                break;
+            case 'created_at':
+            case 'publish_year':
+            case 'title':
+            case 'author':
+                $query->orderBy($sortBy, $sortOrder);
+                break;
+            default:
+                $query->orderBy('title', 'asc');
+        }
+
+        $query->orderBy('id', 'desc');
+    }
+
+    /**
+     * Daftar seluruh buku dengan paginasi — dipakai galeri "Jelajahi Buku Lainnya"
+     * pada Beranda dan mode hasil Katalog tanpa kata kunci.
+     */
+    public function allBooks(Request $request)
+    {
+        $perPage = (int) $request->get('per_page', 12);
+
+        $query = Book::with('category:id,name');
+
+        $this->applyCatalogFilters($query, $request);
+        $this->applyCatalogSort($query, $request);
+
+        $books = $query->paginate($perPage);
+
+        $books->getCollection()->transform(function (Book $book) {
+            return array_merge($book->toArray(), [
+                'available_stock' => $book->available_stock,
+                'average_rating' => $book->average_rating,
+            ]);
+        });
+
+        return $this->paginatedResponse($books);
     }
 
     /**
@@ -361,10 +393,11 @@ class CatalogController extends Controller
      */
     public function recommendations(Request $request)
     {
-        $member = $request->user();
+        $user = $request->user();
+        $member = $user instanceof \App\Models\User ? $user->member : $user;
         $limit = $request->get('limit', 10);
 
-        if (!$member) {
+        if (! $member) {
             // Return popular books for non-authenticated users
             return $this->popular($request);
         }

@@ -1,28 +1,67 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { BaseButton, BaseInput } from '@/components/common'
+import { BaseButton, BaseInput, TurnstileWidget } from '@/components/common'
 import { Library, Eye, EyeOff, AlertCircle } from 'lucide-vue-next'
 
 const router = useRouter()
 const authStore = useAuthStore()
 
-const email = ref('admin@perpus.com')
-const password = ref('password123')
+const email = ref('')
+const password = ref('')
 const showPassword = ref(false)
 const rememberMe = ref(false)
+
+// --- Cloudflare Turnstile ---------------------------------------------------
+// Widget hanya dirender bila backend mengaktifkan enforcement. Saat
+// TURNSTILE_ENFORCE=false, `captchaEnabled` tetap false dan form dapat dikirim
+// seperti biasa (kill switch bekerja tanpa deploy frontend).
+const turnstileToken = ref<string | null>(null)
+const captchaEnabled = ref(false)
+const captchaError = ref(false)
+const captchaReset = ref(0)
+
+const canSubmit = computed(() => {
+  if (!captchaEnabled.value) return true
+  return !!turnstileToken.value && !captchaError.value
+})
 
 // Clear error when inputs change
 watch([email, password], () => {
   authStore.clearError()
 })
 
+const onCaptchaVerified = (token: string) => {
+  turnstileToken.value = token || null
+  captchaError.value = false
+}
+
+const onCaptchaError = () => {
+  captchaError.value = true
+  turnstileToken.value = null
+}
+
+const onCaptchaExpired = () => {
+  turnstileToken.value = null
+}
+
 const handleLogin = async () => {
-  const success = await authStore.login(email.value, password.value)
-  
+  if (!canSubmit.value) return
+
+  const success = await authStore.login(email.value, password.value, turnstileToken.value)
+
   if (success) {
     router.push('/dashboard')
+    return
+  }
+
+  // Token sekali pakai: apa pun hasilnya, minta token baru untuk percobaan
+  // berikutnya. Tanpa ini, percobaan kedua akan mengirim token yang sudah
+  // terpakai dan ditolak server.
+  if (captchaEnabled.value) {
+    turnstileToken.value = null
+    captchaReset.value += 1
   }
 }
 </script>
@@ -100,27 +139,27 @@ const handleLogin = async () => {
             <a href="#" class="text-primary-600 hover:text-primary-700 font-medium">Lupa password?</a>
           </div>
 
+          <!-- Verifikasi keamanan (Cloudflare Turnstile).
+               Tidak dirender bila backend mematikan enforcement. -->
+          <TurnstileWidget
+            :reset-signal="captchaReset"
+            @ready="captchaEnabled = $event"
+            @verified="onCaptchaVerified"
+            @error="onCaptchaError"
+            @expired="onCaptchaExpired"
+          />
+
           <BaseButton
             type="submit"
             class="w-full"
             size="lg"
             :loading="authStore.loading"
-            :disabled="authStore.loading"
+            :disabled="authStore.loading || !canSubmit"
           >
             {{ authStore.loading ? 'Memproses...' : 'Masuk' }}
           </BaseButton>
         </form>
 
-        <!-- Demo Credentials -->
-        <div class="mt-6 p-4 bg-gray-50 rounded-xl">
-          <p class="text-xs text-gray-500 text-center mb-2">Demo credentials:</p>
-          <p class="text-sm text-gray-600 text-center">
-            Email: <span class="font-mono text-primary-600">admin@perpus.com</span>
-          </p>
-          <p class="text-sm text-gray-600 text-center">
-            Password: <span class="font-mono text-primary-600">password123</span>
-          </p>
-        </div>
       </div>
 
       <!-- Footer -->

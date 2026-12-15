@@ -15,7 +15,28 @@ data class NotificationResponse(
     val id: Int,
 
     @SerializedName("member_id")
-    val memberId: Int,
+    val memberId: Int? = null,
+
+    @SerializedName("user_id")
+    val userId: Int? = null,
+
+    @SerializedName("actor")
+    val actor: NotificationActor? = null,
+
+    @SerializedName("action")
+    val action: String? = null,
+
+    @SerializedName("thumbnail_url")
+    val thumbnailUrl: String? = null,
+
+    @SerializedName("category")
+    val category: String? = null,
+
+    @SerializedName("group_key")
+    val groupKey: String? = null,
+
+    @SerializedName("deep_link")
+    val deepLink: String? = null,
 
     @SerializedName("title")
     val title: String,
@@ -40,12 +61,41 @@ data class NotificationResponse(
 )
 
 /**
+ * Pemicu notifikasi (avatar + nama pada kartu).
+ */
+data class NotificationActor(
+    @SerializedName("id")
+    val id: Int,
+
+    @SerializedName("name")
+    val name: String? = null,
+
+    @SerializedName("username")
+    val username: String? = null,
+
+    @SerializedName("avatar_url")
+    val avatarUrl: String? = null
+)
+
+/**
  * Response for unread count endpoint
  * GET /api/mobile/notifications/unread-count
  */
 data class UnreadCountResponse(
     @SerializedName("unread_count")
-    val unreadCount: Int
+    val unreadCount: Int = 0,
+
+    @SerializedName("total")
+    val total: Int = 0,
+
+    @SerializedName("community")
+    val community: Int = 0,
+
+    @SerializedName("library")
+    val library: Int = 0,
+
+    @SerializedName("system")
+    val system: Int = 0
 )
 
 data class NotificationPreferenceResponse(

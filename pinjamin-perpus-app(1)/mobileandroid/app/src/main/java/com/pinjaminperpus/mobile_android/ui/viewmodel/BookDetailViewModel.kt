@@ -8,22 +8,17 @@ import com.pinjaminperpus.mobile_android.data.remote.ApiConfig
 import com.pinjaminperpus.mobile_android.data.remote.response.*
 import com.pinjaminperpus.mobile_android.data.repository.BookRepository
 import com.pinjaminperpus.mobile_android.data.repository.BorrowingRepository
+import com.pinjaminperpus.mobile_android.data.repository.SocialRepository
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
 /**
- * BookDetailViewModel - manages book detail, review, favorite, like, and reply state
- * Equivalent to web-staff book detail page + review management
+ * BookDetailViewModel - mengelola detail buku, rating, komentar, favorit, dan peminjaman.
  *
- * Handles:
- * - Book detail with full information
- * - Reviews list with pagination and filters
- * - Rating distribution
- * - Submit/Edit/Delete reviews
- * - Report reviews
- * - Like/Unlike reviews
- * - Reply to reviews
- * - Favorite/Unfavorite books
+ * Sistem Social Reading revisi: rating dan komentar TERPISAH.
+ * - Rating: bintang tanpa teks (loadRatings/saveRating/deleteRating).
+ * - Komentar: ruang diskusi (loadComments/submitComment/updateComment/deleteComment).
+ * Tidak ada lagi ulasan tertulis legacy (book_reviews).
  */
 class BookDetailViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -31,58 +26,99 @@ class BookDetailViewModel(application: Application) : AndroidViewModel(applicati
     private val apiService = ApiConfig.provideApiService(authPreferences)
     private val bookRepository = BookRepository(apiService)
     private val borrowingRepository = BorrowingRepository(apiService)
+    private val socialRepository = SocialRepository(apiService)
+
+    // ==================== BUKU SAYA (COLLECTION) ====================
+
+    private val _collectionStatus = MutableStateFlow<String?>(null)
+    val collectionStatus: StateFlow<String?> = _collectionStatus.asStateFlow()
+
+    private val _collectionFavorite = MutableStateFlow(false)
+    val collectionFavorite: StateFlow<Boolean> = _collectionFavorite.asStateFlow()
+
+    private val _collectionBusy = MutableStateFlow(false)
+    val collectionBusy: StateFlow<Boolean> = _collectionBusy.asStateFlow()
+
+    private val _collectionMessage = MutableStateFlow<String?>(null)
+    val collectionMessage: StateFlow<String?> = _collectionMessage.asStateFlow()
+
+    // ==================== BUKU TERKAIT ====================
+
+    private val _relatedBooks = MutableStateFlow<List<BookResponse>>(emptyList())
+    val relatedBooks: StateFlow<List<BookResponse>> = _relatedBooks.asStateFlow()
+
+    private val _authorWorks = MutableStateFlow<List<BookResponse>>(emptyList())
+    val authorWorks: StateFlow<List<BookResponse>> = _authorWorks.asStateFlow()
+
+    // ==================== PROFIL PEMBACA (PEEK SHEET) ====================
+
+    private val _profilePeek = MutableStateFlow<SocialProfileResponse?>(null)
+    val profilePeek: StateFlow<SocialProfileResponse?> = _profilePeek.asStateFlow()
+
+    private val _profilePeekLoading = MutableStateFlow(false)
+    val profilePeekLoading: StateFlow<Boolean> = _profilePeekLoading.asStateFlow()
+
+    // Username sosial milik pengguna (untuk label "Komentar sebagai @username")
+    private val _myUsername = MutableStateFlow<String?>(null)
+    val myUsername: StateFlow<String?> = _myUsername.asStateFlow()
+
+    // Foto profil pengguna — dipakai avatar komentar agar langsung ikut berubah.
+    private val _myAvatarUrl = MutableStateFlow<String?>(null)
+    val myAvatarUrl: StateFlow<String?> = _myAvatarUrl.asStateFlow()
+
+    private val _myUserId = MutableStateFlow<Int?>(null)
+    val myUserId: StateFlow<Int?> = _myUserId.asStateFlow()
+
+    fun loadMyUsername() {
+        viewModelScope.launch {
+            socialRepository.getMyProfile()
+                .onSuccess {
+                    _myUsername.value = it.username
+                    _myAvatarUrl.value = it.avatarUrl
+                    _myUserId.value = it.userId
+                }
+        }
+    }
+
+    fun loadProfilePeek(username: String?) {
+        _profilePeek.value = null
+        if (username.isNullOrBlank()) return
+        viewModelScope.launch {
+            _profilePeekLoading.value = true
+            socialRepository.getProfile(username)
+                .onSuccess { _profilePeek.value = it }
+            _profilePeekLoading.value = false
+        }
+    }
+
+    fun clearProfilePeek() {
+        _profilePeek.value = null
+    }
 
     // ==================== BOOK DETAIL ====================
 
     private val _book = MutableStateFlow<BookResponse?>(null)
     val book: StateFlow<BookResponse?> = _book.asStateFlow()
 
-    private val _reviewsSummary = MutableStateFlow<ReviewsSummary?>(null)
-    val reviewsSummary: StateFlow<ReviewsSummary?> = _reviewsSummary.asStateFlow()
-
-    private val _canReview = MutableStateFlow(false)
-    val canReview: StateFlow<Boolean> = _canReview.asStateFlow()
+    /**
+     * Rincian eksemplar dari backend: rekap per rak + satu baris per unit
+     * (status + lokasi rak) untuk sheet Ketersediaan.
+     */
+    private val _copiesAvailability = MutableStateFlow<CopyAvailability?>(null)
+    val copiesAvailability: StateFlow<CopyAvailability?> = _copiesAvailability.asStateFlow()
 
     private val _hasActiveBorrowing = MutableStateFlow(false)
     val hasActiveBorrowing: StateFlow<Boolean> = _hasActiveBorrowing.asStateFlow()
-
-    private val _memberReview = MutableStateFlow<ReviewResponse?>(null)
-    val memberReview: StateFlow<ReviewResponse?> = _memberReview.asStateFlow()
 
     // ==================== FAVORITE ====================
 
     private val _isFavorited = MutableStateFlow(false)
     val isFavorited: StateFlow<Boolean> = _isFavorited.asStateFlow()
 
-    // ==================== REVIEWS LIST ====================
-
-    private val _reviews = MutableStateFlow<List<ReviewResponse>>(emptyList())
-    val reviews: StateFlow<List<ReviewResponse>> = _reviews.asStateFlow()
-
-    private val _reviewPagination = MutableStateFlow<PaginationInfo?>(null)
-    val reviewPagination: StateFlow<PaginationInfo?> = _reviewPagination.asStateFlow()
-
-    private val _ratingDistribution = MutableStateFlow<Map<String, Int>>(emptyMap())
-    val ratingDistribution: StateFlow<Map<String, Int>> = _ratingDistribution.asStateFlow()
-
-    private val _filterRating = MutableStateFlow<Int?>(null)
-    val filterRating: StateFlow<Int?> = _filterRating.asStateFlow()
-
-    // ==================== REPLIES ====================
-
-    private val _reviewReplies = MutableStateFlow<Map<Int, List<ReviewReplyResponse>>>(emptyMap())
-    val reviewReplies: StateFlow<Map<Int, List<ReviewReplyResponse>>> = _reviewReplies.asStateFlow()
-
     // ==================== UI STATE ====================
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
-
-    private val _isLoadingReviews = MutableStateFlow(false)
-    val isLoadingReviews: StateFlow<Boolean> = _isLoadingReviews.asStateFlow()
-
-    private val _isSubmittingReview = MutableStateFlow(false)
-    val isSubmittingReview: StateFlow<Boolean> = _isSubmittingReview.asStateFlow()
 
     // ==================== BORROW STATE ====================
 
@@ -105,7 +141,6 @@ class BookDetailViewModel(application: Application) : AndroidViewModel(applicati
     val reviewSuccess: StateFlow<String?> = _reviewSuccess.asStateFlow()
 
     private var currentBookId: Int = 0
-    private var reviewPage = 1
 
     // ==================== ACTIONS ====================
 
@@ -121,13 +156,11 @@ class BookDetailViewModel(application: Application) : AndroidViewModel(applicati
             val result = bookRepository.getBookDetail(bookId)
             result.onSuccess { detail ->
                 _book.value = detail.book
-                _reviewsSummary.value = detail.reviews
-                _canReview.value = detail.canReview
+                _copiesAvailability.value = detail.copiesAvailability
                 _hasActiveBorrowing.value = detail.hasActiveBorrowing
-                _memberReview.value = detail.memberReview
-                _ratingDistribution.value = detail.reviews?.ratingDistribution ?: emptyMap()
-                _reviews.value = detail.reviews?.recent ?: emptyList()
                 _isFavorited.value = detail.isFavorited
+                loadRelated(detail.book)
+                loadCollectionEntry(bookId)
             }.onFailure { exception ->
                 _error.value = exception.message
             }
@@ -137,148 +170,114 @@ class BookDetailViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     /**
-     * Load all reviews for the book (paginated)
+     * Buku serupa (kategori sama) + karya lain dari penulis yang sama.
      */
-    fun loadAllReviews(rating: Int? = null) {
-        _filterRating.value = rating
-        reviewPage = 1
+    private fun loadRelated(book: BookResponse) {
         viewModelScope.launch {
-            _isLoadingReviews.value = true
-
-            val result = bookRepository.getBookReviews(
-                bookId = currentBookId,
-                rating = rating,
-                sortBy = "likes_count",
-                sortOrder = "desc",
-                perPage = 10,
-                page = 1
-            )
-            result.onSuccess { (reviewList, pagination) ->
-                _reviews.value = reviewList
-                _reviewPagination.value = pagination
+            val categoryId = book.categoryId ?: book.category?.id
+            if (categoryId != null) {
+                bookRepository.getBooksByCategory(categoryId, perPage = 12, page = 1)
+                    .onSuccess { (items, _) ->
+                        _relatedBooks.value = items.filter { it.id != book.id }.take(8)
+                    }
             }
-
-            _isLoadingReviews.value = false
+            if (book.author.isNotBlank()) {
+                bookRepository.searchBooks(query = book.author, perPage = 12, page = 1)
+                    .onSuccess { (items, _) ->
+                        _authorWorks.value = items
+                            .filter { it.id != book.id && it.author.equals(book.author, ignoreCase = true) }
+                            .take(8)
+                    }
+            }
         }
     }
 
     /**
-     * Load more reviews
+     * Ambil status "Buku Saya" untuk buku ini dari koleksi member.
+     * Backend belum punya endpoint per-buku, jadi kita telusuri beberapa halaman.
      */
-    fun loadMoreReviews() {
-        val pagination = _reviewPagination.value ?: return
-        if (reviewPage >= pagination.lastPage) return
-        if (_isLoadingReviews.value) return
-
-        reviewPage++
+    fun loadCollectionEntry(bookId: Int) {
         viewModelScope.launch {
-            _isLoadingReviews.value = true
-
-            val result = bookRepository.getBookReviews(
-                bookId = currentBookId,
-                rating = _filterRating.value,
-                sortBy = "likes_count",
-                sortOrder = "desc",
-                perPage = 10,
-                page = reviewPage
-            )
-            result.onSuccess { (newReviews, newPagination) ->
-                _reviews.value = _reviews.value + newReviews
-                _reviewPagination.value = newPagination
+            var page = 1
+            var found: CollectionEntryResponse? = null
+            while (page <= 5 && found == null) {
+                val result = socialRepository.collection(page = page)
+                val (items, pagination) = result.getOrNull() ?: break
+                found = items.firstOrNull { it.book?.id == bookId }
+                val lastPage = pagination?.lastPage ?: 1
+                if (page >= lastPage) break
+                page += 1
             }
-
-            _isLoadingReviews.value = false
+            _collectionStatus.value = found?.status
+            _collectionFavorite.value = found?.isFavorite ?: false
         }
     }
 
     /**
-     * Submit a new review
+     * Set status bacaan buku ini (upsert koleksi).
      */
-    fun submitReview(rating: Int, comment: String) {
+    fun setCollectionStatus(status: String) {
+        if (currentBookId <= 0 || _collectionBusy.value) return
         viewModelScope.launch {
-            _isSubmittingReview.value = true
-            _reviewError.value = null
-
-            val result = bookRepository.submitReview(
-                bookId = currentBookId,
-                rating = rating,
-                comment = comment
-            )
-            result.onSuccess { review ->
-                _reviewSuccess.value = "Ulasan berhasil dikirim!"
-                _canReview.value = false
-                _memberReview.value = review
-                // Reload book detail to refresh ratings
-                loadBookDetail(currentBookId)
-            }.onFailure { exception ->
-                _reviewError.value = exception.message
-            }
-
-            _isSubmittingReview.value = false
+            _collectionBusy.value = true
+            socialRepository.upsertCollection(currentBookId, status, _collectionFavorite.value)
+                .onSuccess { response ->
+                    _collectionStatus.value = response.entry.status
+                    _collectionFavorite.value = response.entry.isFavorite
+                    _collectionMessage.value = "Status bacaan diperbarui"
+                }
+                .onFailure { exception ->
+                    _collectionMessage.value = exception.message
+                        ?: "Fitur ini hanya untuk anggota perpustakaan aktif."
+                }
+            _collectionBusy.value = false
         }
     }
 
     /**
-     * Update existing review
+     * Tandai / lepas favorit. Wajib sudah ada status bacaan.
      */
-    fun updateReview(reviewId: Int, rating: Int, comment: String) {
+    fun toggleCollectionFavorite() {
+        val status = _collectionStatus.value ?: return
+        if (currentBookId <= 0 || _collectionBusy.value) return
+        val next = !_collectionFavorite.value
         viewModelScope.launch {
-            _isSubmittingReview.value = true
-            _reviewError.value = null
-
-            val result = bookRepository.updateReview(
-                reviewId = reviewId,
-                rating = rating,
-                comment = comment
-            )
-            result.onSuccess { review ->
-                _reviewSuccess.value = "Ulasan berhasil diperbarui!"
-                _memberReview.value = review
-                // Reload
-                loadBookDetail(currentBookId)
-            }.onFailure { exception ->
-                _reviewError.value = exception.message
-            }
-
-            _isSubmittingReview.value = false
+            _collectionBusy.value = true
+            socialRepository.upsertCollection(currentBookId, status, next)
+                .onSuccess { response ->
+                    _collectionFavorite.value = response.entry.isFavorite
+                    _collectionMessage.value =
+                        if (next) "Ditandai sebagai favorit" else "Favorit dihapus"
+                }
+                .onFailure { exception ->
+                    _collectionMessage.value = exception.message
+                }
+            _collectionBusy.value = false
         }
     }
 
     /**
-     * Delete review
+     * Hapus buku ini dari koleksi "Buku Saya".
      */
-    fun deleteReview(reviewId: Int) {
+    fun removeFromCollection() {
+        if (currentBookId <= 0 || _collectionBusy.value) return
         viewModelScope.launch {
-            _isSubmittingReview.value = true
-
-            val result = bookRepository.deleteReview(reviewId)
-            result.onSuccess {
-                _reviewSuccess.value = "Ulasan berhasil dihapus"
-                _memberReview.value = null
-                _canReview.value = true
-                loadBookDetail(currentBookId)
-            }.onFailure { exception ->
-                _reviewError.value = exception.message
-            }
-
-            _isSubmittingReview.value = false
+            _collectionBusy.value = true
+            socialRepository.deleteCollection(currentBookId)
+                .onSuccess {
+                    _collectionStatus.value = null
+                    _collectionFavorite.value = false
+                    _collectionMessage.value = "Dihapus dari Buku Saya"
+                }
+                .onFailure { exception ->
+                    _collectionMessage.value = exception.message
+                }
+            _collectionBusy.value = false
         }
     }
 
-    /**
-     * Report review
-     */
-    fun reportReview(reviewId: Int, reason: String) {
-        viewModelScope.launch {
-            val result = bookRepository.reportReview(reviewId, reason)
-            result.onSuccess {
-                _reviewSuccess.value = "Ulasan berhasil dilaporkan"
-                // Remove reported review from list
-                _reviews.value = _reviews.value.filter { it.id != reviewId }
-            }.onFailure { exception ->
-                _reviewError.value = exception.message
-            }
-        }
+    fun clearCollectionMessage() {
+        _collectionMessage.value = null
     }
 
     // ==================== FAVORITE ====================
@@ -301,99 +300,6 @@ class BookDetailViewModel(application: Application) : AndroidViewModel(applicati
             }
         }
     }
-
-    // ==================== LIKES ====================
-
-    /**
-     * Toggle like on a review
-     */
-    fun toggleLike(reviewId: Int) {
-        viewModelScope.launch {
-            val result = bookRepository.toggleReviewLike(reviewId)
-            result.onSuccess { response ->
-                // Update the review in the list
-                _reviews.value = _reviews.value.map { review ->
-                    if (review.id == reviewId) {
-                        review.copy(
-                            isLiked = response.isLiked,
-                            likesCount = response.likesCount
-                        )
-                    } else review
-                }
-                // Also update memberReview if it was liked
-                val currentMemberReview = _memberReview.value
-                if (currentMemberReview != null && currentMemberReview.id == reviewId) {
-                    _memberReview.value = currentMemberReview.copy(
-                        isLiked = response.isLiked,
-                        likesCount = response.likesCount
-                    )
-                }
-            }.onFailure { exception ->
-                _reviewError.value = exception.message
-            }
-        }
-    }
-
-    // ==================== REPLIES ====================
-
-    /**
-     * Load replies for a specific review
-     */
-    fun loadReplies(reviewId: Int) {
-        viewModelScope.launch {
-            val result = bookRepository.getReviewReplies(reviewId)
-            result.onSuccess { replies ->
-                _reviewReplies.value = _reviewReplies.value + (reviewId to replies)
-            }
-        }
-    }
-
-    /**
-     * Submit reply to a review
-     */
-    fun submitReply(reviewId: Int, content: String) {
-        viewModelScope.launch {
-            val result = bookRepository.submitReviewReply(reviewId, content)
-            result.onSuccess { reply ->
-                // Add to local replies list
-                val currentReplies = _reviewReplies.value[reviewId] ?: emptyList()
-                _reviewReplies.value = _reviewReplies.value + (reviewId to (currentReplies + reply))
-                // Update replies count in review
-                _reviews.value = _reviews.value.map { review ->
-                    if (review.id == reviewId) {
-                        review.copy(repliesCount = review.repliesCount + 1)
-                    } else review
-                }
-                _reviewSuccess.value = "Balasan berhasil dikirim"
-            }.onFailure { exception ->
-                _reviewError.value = exception.message
-            }
-        }
-    }
-
-    /**
-     * Delete own reply
-     */
-    fun deleteReply(reviewId: Int, replyId: Int) {
-        viewModelScope.launch {
-            val result = bookRepository.deleteReviewReply(replyId)
-            result.onSuccess {
-                // Remove from local replies
-                val currentReplies = _reviewReplies.value[reviewId] ?: emptyList()
-                _reviewReplies.value = _reviewReplies.value + (reviewId to currentReplies.filter { it.id != replyId })
-                // Update replies count
-                _reviews.value = _reviews.value.map { review ->
-                    if (review.id == reviewId) {
-                        review.copy(repliesCount = (review.repliesCount - 1).coerceAtLeast(0))
-                    } else review
-                }
-                _reviewSuccess.value = "Balasan berhasil dihapus"
-            }.onFailure { exception ->
-                _reviewError.value = exception.message
-            }
-        }
-    }
-
     // ==================== BORROW ====================
 
     /**
@@ -423,6 +329,13 @@ class BookDetailViewModel(application: Application) : AndroidViewModel(applicati
 
     fun clearBorrowSuccess() {
         _borrowSuccess.value = null
+    }
+
+    /**
+     * Muat ulang detail + koleksi setelah aksi yang mengubah data.
+     */
+    fun reloadAfterMutation() {
+        if (currentBookId > 0) loadCollectionEntry(currentBookId)
     }
 
     fun clearBorrowError() {

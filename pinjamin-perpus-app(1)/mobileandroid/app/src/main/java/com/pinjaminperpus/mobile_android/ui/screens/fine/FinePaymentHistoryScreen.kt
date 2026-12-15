@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.pinjaminperpus.mobile_android.data.remote.response.methodLabel
 import com.pinjaminperpus.mobile_android.ui.theme.Success
 import com.pinjaminperpus.mobile_android.ui.viewmodel.BorrowingViewModel
 
@@ -60,7 +61,8 @@ fun FinePaymentHistoryScreen(
                             bookTitle = fine.borrowing?.book?.title ?: "Denda ${fine.code}",
                             amount = tx.paidAmount.takeIf { it > 0 } ?: tx.requestedAmount,
                             paidAt = tx.paidAt ?: tx.createdAt,
-                            method = tx.method.ifBlank { "midtrans" },
+                            method = tx.methodLabel(),
+                            processedBy = tx.processedByUser?.name?.takeIf { it.isNotBlank() },
                             orderId = tx.paymentCode.ifBlank { "-" }
                         )
                     }
@@ -157,6 +159,9 @@ fun FinePaymentHistoryScreen(
                                     Text(payment.fineCode, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Text("Rp ${String.format("%,d", payment.amount)}", style = MaterialTheme.typography.titleMedium, color = Success, fontWeight = FontWeight.Bold)
                                     Text("Metode: ${payment.method}", style = MaterialTheme.typography.bodySmall)
+                                    payment.processedBy?.let { staffName ->
+                                        Text("Diproses: $staffName", style = MaterialTheme.typography.bodySmall)
+                                    }
                                     Text("Order: ${payment.orderId}", style = MaterialTheme.typography.bodySmall)
                                     Text("Waktu: ${payment.paidAt ?: "-"}", style = MaterialTheme.typography.bodySmall)
                                 }
@@ -175,5 +180,6 @@ data class FinePaymentHistoryItem(
     val amount: Int,
     val paidAt: String?,
     val method: String,
+    val processedBy: String? = null,
     val orderId: String
 )

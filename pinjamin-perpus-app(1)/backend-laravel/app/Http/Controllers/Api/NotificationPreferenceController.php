@@ -15,13 +15,24 @@ class NotificationPreferenceController extends Controller
     public function __construct(
         private readonly NotificationPreferenceRepository $preferenceRepository,
         private readonly DeviceTokenRepository $deviceTokenRepository
-    ) {
-    }
+    ) {}
 
     public function show(Request $request)
     {
-        $preferences = $this->preferenceRepository->getOrCreateForMember($request->user()->id);
+        $preferences = $this->preferenceRepository->getOrCreateForMember($this->memberId($request));
+
         return $this->successResponse($preferences);
+    }
+
+    /**
+     * Kolom `notification_preferences.member_id` menunjuk tabel `members`,
+     * sedangkan permintaan mobile membawa id pengguna. Petakan ke baris member.
+     */
+    private function memberId(Request $request): int
+    {
+        $user = $request->user();
+
+        return (int) ($user->member?->id ?? $user->id);
     }
 
     public function update(Request $request)
@@ -35,7 +46,7 @@ class NotificationPreferenceController extends Controller
             'time_zone' => 'nullable|string|max:64',
         ]);
 
-        $preferences = $this->preferenceRepository->getOrCreateForMember($request->user()->id);
+        $preferences = $this->preferenceRepository->getOrCreateForMember($this->memberId($request));
         $preferences->update($validated);
 
         return $this->successResponse($preferences->fresh(), 'Preferensi notifikasi berhasil diperbarui');
@@ -51,7 +62,7 @@ class NotificationPreferenceController extends Controller
         ]);
 
         $token = $this->deviceTokenRepository->upsertToken(
-            memberId: $request->user()->id,
+            memberId: $this->memberId($request),
             token: $validated['token'],
             platform: $validated['platform'],
             deviceName: $validated['device_name'] ?? null,

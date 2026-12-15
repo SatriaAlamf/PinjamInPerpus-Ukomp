@@ -32,6 +32,9 @@ data class BorrowingResponse(
     @SerializedName("status")
     val status: String = "pending",
 
+    @SerializedName("copy_code")
+    val copyCode: String? = null,
+
     @SerializedName("fine")
     val fine: Int = 0,
 
@@ -62,9 +65,6 @@ data class BorrowingResponse(
 
     @SerializedName("can_extend")
     val canExtend: Boolean = false,
-
-    @SerializedName("can_review")
-    val canReview: Boolean = false,
 
     // Relationships
     @SerializedName("book")
@@ -226,7 +226,10 @@ data class BorrowingStatisticsResponse(
  */
 data class BorrowRequestBody(
     @SerializedName("book_id")
-    val bookId: Int
+    val bookId: Int,
+
+    @SerializedName("copy_code")
+    val copyCode: String? = null
 )
 
 // ==================== RETURN REQUEST RESPONSE ====================
@@ -296,6 +299,9 @@ data class ExtensionResponse(
 
     @SerializedName("status")
     val status: String = "pending",
+
+    @SerializedName("copy_code")
+    val copyCode: String? = null,
 
     @SerializedName("processed_by")
     val processedBy: Int? = null,

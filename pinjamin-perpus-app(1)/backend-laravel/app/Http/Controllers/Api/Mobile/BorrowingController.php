@@ -7,6 +7,7 @@ use App\Models\Book;
 use App\Models\Borrowing;
 use App\Models\ExtensionRequest;
 use App\Models\Setting;
+use App\Services\Circulation\CopyQrResolver;
 use App\Services\Fines\FineManagementService;
 use App\Traits\ApiResponse;
 use Carbon\Carbon;
@@ -16,9 +17,7 @@ class BorrowingController extends Controller
 {
     use ApiResponse;
 
-    public function __construct(private readonly FineManagementService $fineManagement)
-    {
-    }
+    public function __construct(private readonly FineManagementService $fineManagement) {}
 
     /**
      * Get member's borrowings
@@ -51,6 +50,7 @@ class BorrowingController extends Controller
                 'days_remaining' => $borrowing->days_remaining,
                 'is_overdue' => $borrowing->is_overdue,
                 'can_extend' => $this->canExtend($borrowing),
+                'copy_code' => $borrowing->bookCopy?->copy_code,
             ]);
         });
 
@@ -116,12 +116,11 @@ class BorrowingController extends Controller
         $borrowing->load(['book.category:id,name', 'extensionRequests']);
 
         return $this->successResponse(array_merge($borrowing->toArray(), [
+            'copy_code' => $borrowing->bookCopy?->copy_code,
             'days_remaining' => $borrowing->days_remaining,
             'is_overdue' => $borrowing->is_overdue,
             'calculated_fine' => $borrowing->calculateFine(),
             'can_extend' => $this->canExtend($borrowing),
-            'can_review' => $borrowing->status === 'returned' && 
-                !$borrowing->book->reviews()->where('member_id', $member->id)->exists(),
         ]));
     }
 
@@ -132,6 +131,8 @@ class BorrowingController extends Controller
     {
         $request->validate([
             'book_id' => 'required|exists:books,id',
+            'copy_code' => 'nullable|string|max:512',
+            'notes' => 'nullable|string|max:500',
         ]);
 
         $member = $request->user();
@@ -144,7 +145,8 @@ class BorrowingController extends Controller
 
         if ($this->fineManagement->hasOutstandingFines($member)) {
             $this->fineManagement->syncMemberOutstandingFines($member);
-            return $this->errorResponse('Anda memiliki denda yang belum dibayar: Rp ' . number_format($member->fresh()->fines, 0, ',', '.'), 422);
+
+            return $this->errorResponse('Anda memiliki denda yang belum dibayar: Rp '.number_format($member->fresh()->fines, 0, ',', '.'), 422);
         }
 
         // Check member borrow limit
@@ -153,7 +155,7 @@ class BorrowingController extends Controller
             ->count();
 
         if ($activeBorrowings >= $member->getMaxBooksAllowed()) {
-            return $this->errorResponse('Anda telah mencapai batas maksimal peminjaman (' . $member->getMaxBooksAllowed() . ' buku)', 422);
+            return $this->errorResponse('Anda telah mencapai batas maksimal peminjaman ('.$member->getMaxBooksAllowed().' buku)', 422);
         }
 
         // Check book availability
@@ -171,6 +173,30 @@ class BorrowingController extends Controller
             return $this->errorResponse('Anda sudah meminjam buku ini dan belum dikembalikan', 422);
         }
 
+        // Eksemplar tertentu hanyalah preferensi; staff tetap memilih unit saat serah terima.
+        $requestedCopy = null;
+
+        if ($request->filled('copy_code')) {
+            $resolved = app(CopyQrResolver::class)->resolve((string) $request->copy_code);
+            $requestedCopy = $resolved['copy'];
+
+            if ($requestedCopy === null || (int) $requestedCopy->book_id !== (int) $book->id) {
+                return $this->errorResponse(
+                    'Eksemplar tidak sesuai dengan judul yang dipilih',
+                    422,
+                    ['code' => 'COPY_NOT_LOANABLE']
+                );
+            }
+
+            if ($requestedCopy->circulation_status !== 'available') {
+                return $this->errorResponse(
+                    'Eksemplar sedang tidak tersedia untuk dipinjam',
+                    422,
+                    ['code' => 'COPY_NOT_LOANABLE', 'status' => $requestedCopy->circulation_status]
+                );
+            }
+        }
+
         // Calculate due date
         $borrowDuration = $member->getBorrowDuration();
         $dueDate = Carbon::now()->addDays($borrowDuration);
@@ -182,6 +208,8 @@ class BorrowingController extends Controller
             'borrow_date' => now(),
             'due_date' => $dueDate,
             'status' => 'pending',
+            'requested_copy_code' => $requestedCopy !== null ? $requestedCopy->copy_code : null,
+            'notes' => $request->input('notes'),
         ]);
 
         $borrowing->load('book:id,title,author,cover');
@@ -272,7 +300,7 @@ class BorrowingController extends Controller
         }
 
         // Validations
-        if (!in_array($borrowing->status, ['active', 'overdue'])) {
+        if (! in_array($borrowing->status, ['active', 'overdue'])) {
             return $this->errorResponse('Status peminjaman tidak valid untuk pengembalian', 422);
         }
 
@@ -292,6 +320,35 @@ class BorrowingController extends Controller
             ]),
             'message' => 'Permintaan pengembalian berhasil diajukan. Silakan serahkan buku ke petugas untuk konfirmasi.',
         ], 'Permintaan pengembalian berhasil diajukan');
+    }
+
+    /**
+     * Batalkan permintaan peminjaman yang belum dikonfirmasi staff.
+     */
+    public function cancel(Request $request, Borrowing $borrowing)
+    {
+        $member = $request->user();
+
+        if ($borrowing->member_id !== $member->id) {
+            return $this->errorResponse('Anda tidak memiliki akses ke peminjaman ini', 403);
+        }
+
+        if ($borrowing->status !== 'pending') {
+            return $this->errorResponse(
+                'Hanya permintaan yang belum dikonfirmasi dapat dibatalkan',
+                422,
+                ['code' => 'INVALID_CANCEL_STATUS']
+            );
+        }
+
+        $borrowing->update([
+            'status' => 'cancelled',
+            'requested_copy_code' => null,
+        ]);
+
+        return $this->successResponse([
+            'borrowing' => $borrowing->fresh(),
+        ], 'Permintaan peminjaman dibatalkan');
     }
 
     /**
@@ -339,7 +396,7 @@ class BorrowingController extends Controller
             ->where('status', 'pending')
             ->exists();
 
-        return !$pendingExtension;
+        return ! $pendingExtension;
     }
 
     /**

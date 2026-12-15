@@ -118,7 +118,7 @@ class HomeController extends Controller
                 'current_borrowings' => $member->borrowings()
                     ->whereIn('status', ['active', 'pending', 'overdue'])
                     ->count(),
-                'can_borrow' => $member->fines <= 0 && 
+                'can_borrow' => $member->fines <= 0 &&
                     $member->borrowings()->whereIn('status', ['active', 'pending', 'overdue'])->count() < $member->getMaxBooksAllowed(),
             ];
         }

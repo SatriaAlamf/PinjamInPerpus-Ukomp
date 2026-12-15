@@ -9,13 +9,11 @@ use App\Services\Notifications\NotificationEventPublisher;
 
 class BorrowingObserver
 {
-    public function __construct(private readonly NotificationEventPublisher $publisher)
-    {
-    }
+    public function __construct(private readonly NotificationEventPublisher $publisher) {}
 
     public function updated(Borrowing $borrowing): void
     {
-        if (!$borrowing->wasChanged('status')) {
+        if (! $borrowing->wasChanged('status')) {
             return;
         }
 

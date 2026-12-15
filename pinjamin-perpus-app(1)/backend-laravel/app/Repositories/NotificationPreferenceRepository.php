@@ -35,7 +35,7 @@ class NotificationPreferenceRepository
             $enabledChannels[] = NotificationChannel::EMAIL;
         }
 
-        if (!$requestedChannels || empty($requestedChannels)) {
+        if (! $requestedChannels || empty($requestedChannels)) {
             return $enabledChannels;
         }
 

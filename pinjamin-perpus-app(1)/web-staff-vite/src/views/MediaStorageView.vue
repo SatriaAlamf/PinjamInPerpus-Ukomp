@@ -5,6 +5,9 @@ import { BaseBadge, BaseButton, BaseCard, BaseInput, BaseModal, BaseSelect, Sear
 import { mediaService } from '@/services'
 import type { MediaAsset, MediaFolder } from '@/services/mediaService'
 import { Copy, FolderPlus, ImageUp, MoveRight, RefreshCw, Trash2, CheckCircle2, Pencil, GripVertical, FolderX } from 'lucide-vue-next'
+import { useAuthStore } from '@/stores/auth'
+
+const authStore = useAuthStore()
 
 const route = useRoute()
 const router = useRouter()
@@ -395,11 +398,11 @@ watch(error, (message) => {
         <BaseButton variant="secondary" @click="loadAssets" :disabled="loadingAssets">
           <RefreshCw class="w-4 h-4" :class="{ 'animate-spin': loadingAssets }" />
         </BaseButton>
-        <BaseButton variant="secondary" @click="createFolder">
+        <BaseButton v-if="authStore.hasPermission('media.manage')" variant="secondary" @click="createFolder">
           <FolderPlus class="w-4 h-4" />
           Folder Baru
         </BaseButton>
-        <label class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary-600 text-white cursor-pointer hover:bg-primary-700">
+        <label v-if="authStore.hasPermission('media.manage')" class="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-primary-600 text-white cursor-pointer hover:bg-primary-700">
           <ImageUp class="w-4 h-4" />
           {{ uploading ? 'Mengunggah...' : 'Upload Gambar' }}
           <input class="hidden" type="file" accept="image/*" @change="uploadFile" :disabled="uploading" />
@@ -426,10 +429,10 @@ watch(error, (message) => {
             <BaseBadge variant="default">{{ folders.length }}</BaseBadge>
           </div>
           <div v-if="selectedFolderMeta" class="flex items-center gap-1">
-            <BaseButton size="sm" variant="ghost" @click="openRenameFolderModal(selectedFolderMeta.path)">
+            <BaseButton v-if="authStore.hasPermission('media.manage')" size="sm" variant="ghost" @click="openRenameFolderModal(selectedFolderMeta.path)">
               <Pencil class="w-4 h-4" />
             </BaseButton>
-            <BaseButton size="sm" variant="ghost" :disabled="selectedFolderMeta.path === 'library-media' || deletingFolderPath === selectedFolderMeta.path" @click="requestDeleteFolder(selectedFolderMeta.path)">
+            <BaseButton v-if="authStore.hasPermission('media.manage')" size="sm" variant="ghost" :disabled="selectedFolderMeta.path === 'library-media' || deletingFolderPath === selectedFolderMeta.path" @click="requestDeleteFolder(selectedFolderMeta.path)">
               <FolderX class="w-4 h-4 text-red-500" />
             </BaseButton>
           </div>
@@ -489,13 +492,13 @@ watch(error, (message) => {
                 <BaseButton size="sm" variant="secondary" @click="copyUrl(asset.url)">
                   <Copy class="w-3.5 h-3.5" />
                 </BaseButton>
-                <BaseButton size="sm" variant="secondary" @click="openRenameFileModal(asset)">
+                <BaseButton v-if="authStore.hasPermission('media.manage')" size="sm" variant="secondary" @click="openRenameFileModal(asset)">
                   <Pencil class="w-3.5 h-3.5" />
                 </BaseButton>
                 <BaseButton size="sm" variant="secondary" @click="selectAsset(asset)">
                   Pilih
                 </BaseButton>
-                <BaseButton size="sm" variant="ghost" @click="removeAsset(asset.path)">
+                <BaseButton v-if="authStore.hasPermission('media.manage')" size="sm" variant="ghost" @click="removeAsset(asset.path)">
                   <Trash2 class="w-3.5 h-3.5 text-red-500" />
                 </BaseButton>
               </div>
@@ -518,11 +521,11 @@ watch(error, (message) => {
                   <Copy class="w-3.5 h-3.5" />
                   Copy URL
                 </BaseButton>
-                <BaseButton size="sm" variant="secondary" @click="openRenameFileModal(selectedAsset)">
+                <BaseButton v-if="authStore.hasPermission('media.manage')" size="sm" variant="secondary" @click="openRenameFileModal(selectedAsset)">
                   <Pencil class="w-3.5 h-3.5" />
                   Rename
                 </BaseButton>
-                <BaseButton size="sm" variant="ghost" @click="removeAsset(selectedAsset.path)">
+                <BaseButton v-if="authStore.hasPermission('media.manage')" size="sm" variant="ghost" @click="removeAsset(selectedAsset.path)">
                   <Trash2 class="w-3.5 h-3.5 text-red-500" />
                   Hapus
                 </BaseButton>
@@ -553,7 +556,7 @@ watch(error, (message) => {
           <BaseSelect v-model="targetFolder" label="Pindahkan aset terpilih ke folder" :options="folderOptions" />
         </div>
         <div class="flex gap-2">
-          <BaseButton variant="secondary" :disabled="!selectedAssetPath || !targetFolder" @click="moveAsset">
+          <BaseButton v-if="authStore.hasPermission('media.manage')" variant="secondary" :disabled="!selectedAssetPath || !targetFolder" @click="moveAsset">
             <MoveRight class="w-4 h-4" />
             Pindahkan
           </BaseButton>

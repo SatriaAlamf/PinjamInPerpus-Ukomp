@@ -75,6 +75,20 @@ class BorrowingViewModel(application: Application) : AndroidViewModel(applicatio
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    /**
+     * Galat per sumber data. Layar Aktivitas punya tiga daftar independen
+     * (pinjaman, riwayat, denda); satu kegagalan tidak boleh menutupi tab lain
+     * dan tidak boleh memicu tombol "Coba Lagi" yang mengulang semua request.
+     */
+    private val _activeError = MutableStateFlow<String?>(null)
+    val activeError: StateFlow<String?> = _activeError.asStateFlow()
+
+    private val _historyError = MutableStateFlow<String?>(null)
+    val historyError: StateFlow<String?> = _historyError.asStateFlow()
+
+    private val _finesError = MutableStateFlow<String?>(null)
+    val finesError: StateFlow<String?> = _finesError.asStateFlow()
+
     private val _successMessage = MutableStateFlow<String?>(null)
     val successMessage: StateFlow<String?> = _successMessage.asStateFlow()
 
@@ -93,22 +107,52 @@ class BorrowingViewModel(application: Application) : AndroidViewModel(applicatio
 
     /**
      * Load active borrowings from API.
-     * Called when HistoryScreen "Dipinjam" tab is shown.
+     * Memakai endpoint indeks (`status=active`) karena hanya endpoint itu yang
+     * menyertakan `copy_code` — dipakai layar Aktivitas untuk menampilkan ID eksemplar.
      */
     fun loadActiveBorrowings() {
         viewModelScope.launch {
             _isLoadingActive.value = true
-            _error.value = null
+            _activeError.value = null
 
-            val result = borrowingRepository.getActiveBorrowings()
-            result.onSuccess { borrowings ->
+            val result = borrowingRepository.getBorrowings(
+                status = "active",
+                perPage = 50,
+                page = 1
+            )
+            result.onSuccess { (borrowings, _) ->
                 _activeBorrowings.value = borrowings
             }.onFailure { exception ->
-                _error.value = exception.message
+                _activeError.value = exception.message
             }
 
             _isLoadingActive.value = false
         }
+    }
+
+    // ==================== DETAIL PEMINJAMAN (LAYAR AKTIVITAS) ====================
+
+    private val _borrowingDetail = MutableStateFlow<BorrowingResponse?>(null)
+    val borrowingDetail: StateFlow<BorrowingResponse?> = _borrowingDetail.asStateFlow()
+
+    private val _isLoadingDetail = MutableStateFlow(false)
+    val isLoadingDetail: StateFlow<Boolean> = _isLoadingDetail.asStateFlow()
+
+    /**
+     * Muat satu peminjaman lengkap (copy_code, calculated_fine, extension_requests).
+     */
+    fun loadBorrowingDetail(borrowingId: Int) {
+        viewModelScope.launch {
+            _isLoadingDetail.value = true
+            borrowingRepository.getBorrowingDetail(borrowingId)
+                .onSuccess { _borrowingDetail.value = it }
+                .onFailure { _error.value = it.message }
+            _isLoadingDetail.value = false
+        }
+    }
+
+    fun clearBorrowingDetail() {
+        _borrowingDetail.value = null
     }
 
     /**
@@ -123,7 +167,7 @@ class BorrowingViewModel(application: Application) : AndroidViewModel(applicatio
 
         viewModelScope.launch {
             _isLoadingHistory.value = true
-            _error.value = null
+            _historyError.value = null
 
             val result = borrowingRepository.getBorrowingHistory(
                 perPage = 15,
@@ -137,7 +181,7 @@ class BorrowingViewModel(application: Application) : AndroidViewModel(applicatio
                 }
                 _historyPagination.value = pagination
             }.onFailure { exception ->
-                _error.value = exception.message
+                _historyError.value = exception.message
             }
 
             _isLoadingHistory.value = false
@@ -171,13 +215,13 @@ class BorrowingViewModel(application: Application) : AndroidViewModel(applicatio
     fun loadFineCases() {
         viewModelScope.launch {
             _isLoadingFines.value = true
-            _error.value = null
+            _finesError.value = null
 
             val result = borrowingRepository.getFineCases(perPage = 50, page = 1)
             result.onSuccess { (fines, _) ->
                 _fineCases.value = fines
             }.onFailure { exception ->
-                _error.value = exception.message
+                _finesError.value = exception.message
             }
 
             _isLoadingFines.value = false
@@ -215,12 +259,12 @@ class BorrowingViewModel(application: Application) : AndroidViewModel(applicatio
 
                 val paymentResult = borrowingRepository.createFineMidtransPayment(targetFine.id)
                 paymentResult.onSuccess { payment ->
-                    val redirectUrl = payment.redirectUrl
-                    if (redirectUrl.isNullOrBlank()) {
-                        _error.value = "Redirect pembayaran tidak tersedia"
+                    val invoiceUrl = payment.invoiceUrl
+                    if (invoiceUrl.isNullOrBlank()) {
+                        _error.value = "URL pembayaran tidak tersedia"
                     } else {
                         _successMessage.value = "Mengarahkan ke halaman pembayaran..."
-                        _paymentRedirectUrl.value = redirectUrl
+                        _paymentRedirectUrl.value = invoiceUrl
                     }
                 }.onFailure { exception ->
                     _error.value = exception.message
@@ -242,12 +286,12 @@ class BorrowingViewModel(application: Application) : AndroidViewModel(applicatio
 
             val paymentResult = borrowingRepository.createFineMidtransPayment(fineId)
             paymentResult.onSuccess { payment ->
-                val redirectUrl = payment.redirectUrl
-                if (redirectUrl.isNullOrBlank()) {
-                    _error.value = "Redirect pembayaran tidak tersedia"
+                val invoiceUrl = payment.invoiceUrl
+                if (invoiceUrl.isNullOrBlank()) {
+                    _error.value = "URL pembayaran tidak tersedia"
                 } else {
                     _successMessage.value = "Mengarahkan ke halaman pembayaran..."
-                    _paymentRedirectUrl.value = redirectUrl
+                    _paymentRedirectUrl.value = invoiceUrl
                 }
             }.onFailure { exception ->
                 _error.value = exception.message
@@ -281,7 +325,7 @@ class BorrowingViewModel(application: Application) : AndroidViewModel(applicatio
             selected.forEach { fine ->
                 val paymentResult = borrowingRepository.createFineMidtransPayment(fine.id)
                 paymentResult.onSuccess { payment ->
-                    val redirect = payment.redirectUrl
+                    val redirect = payment.invoiceUrl
                     if (!redirect.isNullOrBlank()) {
                         links += FinePaymentLink(
                             fineId = fine.id,
@@ -375,6 +419,18 @@ class BorrowingViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun clearError() {
         _error.value = null
+    }
+
+    fun clearActiveError() {
+        _activeError.value = null
+    }
+
+    fun clearHistoryError() {
+        _historyError.value = null
+    }
+
+    fun clearFinesError() {
+        _finesError.value = null
     }
 
     fun clearSuccessMessage() {

@@ -6,6 +6,34 @@ Route::get('/', function () {
     return view('welcome');
 });
 
+/*
+|--------------------------------------------------------------------------
+| Halaman host Cloudflare Turnstile (untuk WebView Android)
+|--------------------------------------------------------------------------
+| Cloudflare tidak punya SDK Android native. Widget dijalankan di WebView
+| yang memuat halaman ini via HTTPS dari domain backend — bukan file:// dan
+| bukan loadDataWithBaseURL, karena keduanya tidak punya origin yang dapat
+| divalidasi Cloudflare.
+|
+| Halaman ini tidak memuat data pengguna apa pun.
+*/
+Route::get('/captcha', function (\Illuminate\Http\Request $request) {
+    $action = (string) $request->query('action', 'register');
+
+    // Batasi aksi yang dikenal agar halaman tidak dapat dipakai untuk
+    // mengirim action sembarang ke Cloudflare.
+    $allowed = ['register', 'login', 'password_reset', 'otp_resend'];
+    if (! in_array($action, $allowed, true)) {
+        $action = 'register';
+    }
+
+    return response()
+        ->view('captcha', ['action' => $action])
+        ->header('X-Frame-Options', 'DENY')
+        ->header('X-Content-Type-Options', 'nosniff')
+        ->header('Referrer-Policy', 'no-referrer');
+});
+
 Route::prefix('payment')->group(function () {
     $renderer = function (string $title, string $note) {
         $orderId = request()->query('order_id', '-');

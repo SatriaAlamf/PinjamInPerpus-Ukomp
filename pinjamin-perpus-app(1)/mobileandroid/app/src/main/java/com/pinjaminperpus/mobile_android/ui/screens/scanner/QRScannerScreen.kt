@@ -26,26 +26,30 @@ import com.pinjaminperpus.mobile_android.ui.components.CameraQrScanner
 import com.pinjaminperpus.mobile_android.ui.theme.*
 
 enum class ScanMode {
-    LOGIN,
-    BORROW,
-    RETURN,
-    EXTEND
+    CHECK_BOOK,
+    REQUEST_BORROW,
+    REQUEST_RETURN,
+    REQUEST_EXTENSION
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QRScannerScreen(
-    mode: ScanMode = ScanMode.BORROW,
+    mode: ScanMode = ScanMode.CHECK_BOOK,
     onBackClick: () -> Unit,
     onModeChange: (ScanMode) -> Unit,
     onOpenHistory: () -> Unit = {},
     onQrScanned: (String) -> Unit = {},
+    /** Mode cek buku: buka halaman detail buku hasil pindaian. */
+    onOpenBook: (Int) -> Unit = {},
     // State from ViewModel
     isProcessing: Boolean = false,
     scanResult: ScanResultState? = null,
     onConfirmAction: () -> Unit = {},
     onDismissResult: () -> Unit = {},
-    onResetScanner: () -> Unit = {}
+    onResetScanner: () -> Unit = {},
+    /** Diisi saat scanner dibuka dari detail buku: mode dikunci ke satu buku. */
+    lockedBookTitle: String? = null
 ) {
     var isFlashlightOn by remember { mutableStateOf(false) }
     var hasScannedOnce by remember { mutableStateOf(false) }
@@ -63,10 +67,10 @@ fun QRScannerScreen(
                 title = {
                     Text(
                         text = when (mode) {
-                            ScanMode.LOGIN -> "Login QR Code"
-                            ScanMode.BORROW -> "Scan Peminjaman"
-                            ScanMode.RETURN -> "Scan Pengembalian"
-                            ScanMode.EXTEND -> "Scan Perpanjangan"
+                            ScanMode.CHECK_BOOK -> "Cek Buku"
+                            ScanMode.REQUEST_BORROW -> "Ajukan Pinjam"
+                            ScanMode.REQUEST_RETURN -> "Ajukan Kembali"
+                            ScanMode.REQUEST_EXTENSION -> "Ajukan Perpanjangan"
                         },
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
@@ -135,8 +139,9 @@ fun QRScannerScreen(
                 ScanFrame(modifier = Modifier.align(Alignment.Center))
             }
 
-            // Mode Toggle (only for BORROW/RETURN/EXTEND modes, not LOGIN)
-            if (mode != ScanMode.LOGIN) {
+            // Mode Toggle (4 mode anggota) — disembunyikan saat scanner dibuka
+            // dari detail buku agar peminjaman tetap terikat buku tersebut.
+            if (lockedBookTitle == null) {
                 ModeToggle(
                     mode = mode,
                     onModeChange = { newMode ->
@@ -148,6 +153,39 @@ fun QRScannerScreen(
                         .align(Alignment.TopCenter)
                         .padding(top = 16.dp)
                 )
+            } else {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 16.dp, start = 16.dp, end = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Surface(
+                        color = Color.White.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "Pindai QR eksemplar",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                text = lockedBookTitle.ifBlank { "buku ini" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.8f),
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
             }
 
             // Instructions at bottom
@@ -168,11 +206,10 @@ fun QRScannerScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
-                        text = when (mode) {
-                            ScanMode.LOGIN -> "Arahkan kamera ke QR Code member"
-                            ScanMode.BORROW -> "Arahkan kamera ke QR Code buku"
-                            ScanMode.RETURN -> "Arahkan kamera ke QR Code buku"
-                            ScanMode.EXTEND -> "Arahkan kamera ke QR Code buku"
+                        text = if (lockedBookTitle == null) {
+                            "Arahkan kamera ke QR Code eksemplar atau buku"
+                        } else {
+                            "Arahkan kamera ke QR pada label eksemplar"
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = Color.White.copy(alpha = 0.8f),
@@ -182,7 +219,11 @@ fun QRScannerScreen(
                     Spacer(modifier = Modifier.height(4.dp))
 
                     Text(
-                        text = "Posisikan QR Code di dalam bingkai",
+                        text = if (lockedBookTitle == null) {
+                            "Posisikan QR Code di dalam bingkai"
+                        } else {
+                            "Peminjaman tercatat pada unit yang kamu pindai"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.5f),
                         textAlign = TextAlign.Center
@@ -222,6 +263,7 @@ fun QRScannerScreen(
                     mode = mode,
                     onConfirm = onConfirmAction,
                     onOpenHistory = onOpenHistory,
+                    onOpenBook = onOpenBook,
                     onDismiss = {
                         hasScannedOnce = false
                         onDismissResult()
@@ -241,7 +283,10 @@ fun QRScannerScreen(
 sealed class ScanResultState {
     data class BookFound(
         val book: BookDetailResponse,
-        val qrData: String
+        val qrData: String,
+        val copyCode: String? = null,
+        val loanable: Boolean = true,
+        val reasonText: String? = null
     ) : ScanResultState()
 
     data class BorrowingFound(
@@ -273,6 +318,7 @@ private fun ScanResultOverlay(
     mode: ScanMode,
     onConfirm: () -> Unit,
     onOpenHistory: () -> Unit,
+    onOpenBook: (Int) -> Unit,
     onDismiss: () -> Unit,
     onScanAgain: () -> Unit
 ) {
@@ -298,7 +344,11 @@ private fun ScanResultOverlay(
                         BookFoundContent(
                             book = result.book,
                             mode = mode,
+                            copyCode = result.copyCode,
+                            loanable = result.loanable,
+                            reasonText = result.reasonText,
                             onConfirm = onConfirm,
+                            onOpenBook = onOpenBook,
                             onCancel = onDismiss
                         )
                     }
@@ -322,7 +372,7 @@ private fun ScanResultOverlay(
                         SuccessContent(
                             title = result.title,
                             message = result.message,
-                            showHistoryButton = mode != ScanMode.LOGIN,
+                            showHistoryButton = true,
                             onOpenHistory = onOpenHistory,
                             onDone = onDismiss
                         )
@@ -347,7 +397,11 @@ private fun ScanResultOverlay(
 private fun BookFoundContent(
     book: BookDetailResponse,
     mode: ScanMode,
+    copyCode: String? = null,
+    loanable: Boolean = true,
+    reasonText: String? = null,
     onConfirm: () -> Unit,
+    onOpenBook: (Int) -> Unit,
     onCancel: () -> Unit
 ) {
     val storageBaseUrl = ApiConfig.getStorageBaseUrl()
@@ -404,16 +458,33 @@ private fun BookFoundContent(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            if (!copyCode.isNullOrEmpty()) {
+                Text(
+                    text = "Eksemplar: $copyCode",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            } else {
+                Text(
+                    text = "Kode judul terdeteksi. Buka detail buku untuk memilih eksemplar.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            val isAvailable = (book.availableStock ?: 0) > 0
+            val isAvailable = loanable && (book.availableStock ?: 0) > 0
             Surface(
                 shape = RoundedCornerShape(50),
                 color = if (isAvailable) Success.copy(alpha = 0.1f) else Error.copy(alpha = 0.1f)
             ) {
                 Text(
-                    text = if (isAvailable) "Tersedia (${book.availableStock})" else "Tidak Tersedia",
+                    text = when {
+                        !loanable && !reasonText.isNullOrEmpty() -> reasonText
+                        isAvailable -> "Bisa dipinjam (${book.availableStock} tersedia)"
+                        else -> "Tidak Tersedia"
+                    },
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
@@ -428,9 +499,10 @@ private fun BookFoundContent(
                 Text(
                     text = "Aksi: ${
                         when (mode) {
-                            ScanMode.BORROW -> "Ajukan Peminjaman"
-                            ScanMode.RETURN -> "Ajukan Pengembalian"
-                            ScanMode.EXTEND -> "Ajukan Perpanjangan"
+                            ScanMode.CHECK_BOOK -> "Cek Kelayakan"
+                            ScanMode.REQUEST_BORROW -> "Ajukan Peminjaman"
+                            ScanMode.REQUEST_RETURN -> "Ajukan Pengembalian"
+                            ScanMode.REQUEST_EXTENSION -> "Ajukan Perpanjangan"
                             else -> "Ajukan"
                         }
                     }",
@@ -443,9 +515,10 @@ private fun BookFoundContent(
         }
     }
 
-    // Action Button
-    Button(
+    // Action Button (hanya mode yang mengubah permintaan)
+    if (mode != ScanMode.CHECK_BOOK) Button(
         onClick = onConfirm,
+        enabled = loanable,
         modifier = Modifier
             .fillMaxWidth()
             .height(52.dp),
@@ -454,9 +527,9 @@ private fun BookFoundContent(
     ) {
         Icon(
             imageVector = when (mode) {
-                ScanMode.BORROW -> Icons.Default.LibraryAdd
-                ScanMode.RETURN -> Icons.Default.AssignmentReturn
-                ScanMode.EXTEND -> Icons.Default.Update
+                ScanMode.REQUEST_BORROW -> Icons.Default.LibraryAdd
+                ScanMode.REQUEST_RETURN -> Icons.Default.AssignmentReturn
+                ScanMode.REQUEST_EXTENSION -> Icons.Default.Update
                 else -> Icons.Default.LibraryAdd
             },
             contentDescription = null,
@@ -465,14 +538,37 @@ private fun BookFoundContent(
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = when (mode) {
-                ScanMode.BORROW -> "Pinjam Buku Ini"
-                ScanMode.RETURN -> "Kembalikan Buku Ini"
-                ScanMode.EXTEND -> "Perpanjang Pinjaman"
-                else -> "Pinjam Buku Ini"
+                ScanMode.REQUEST_BORROW -> "Ajukan Pinjam Eksemplar Ini"
+                ScanMode.REQUEST_RETURN -> "Ajukan Pengembalian"
+                ScanMode.REQUEST_EXTENSION -> "Ajukan Perpanjangan"
+                else -> "Ajukan Pinjam Eksemplar Ini"
             },
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
         )
+    }
+
+    // Mode cek buku bersifat read-only: tawarkan jalan ke halaman detail buku.
+    if (mode == ScanMode.CHECK_BOOK && book.book.id > 0) {
+        OutlinedButton(
+            onClick = { onOpenBook(book.book.id) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.MenuBook,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Lihat detail buku",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
     }
 
     OutlinedButton(
@@ -513,7 +609,7 @@ private fun BorrowingFoundContent(
             modifier = Modifier.size(24.dp)
         )
         Text(
-            text = if (mode == ScanMode.RETURN) "Peminjaman Ditemukan" else "Perpanjangan",
+            text = if (mode == ScanMode.REQUEST_RETURN) "Peminjaman Ditemukan" else "Perpanjangan",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
         )
@@ -577,13 +673,13 @@ private fun BorrowingFoundContent(
         colors = ButtonDefaults.buttonColors(containerColor = Primary)
     ) {
         Icon(
-            imageVector = if (mode == ScanMode.RETURN) Icons.Default.AssignmentReturn else Icons.Default.Update,
+            imageVector = if (mode == ScanMode.REQUEST_RETURN) Icons.Default.AssignmentReturn else Icons.Default.Update,
             contentDescription = null,
             modifier = Modifier.size(20.dp)
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = if (mode == ScanMode.RETURN) "Ajukan Pengembalian" else "Ajukan Perpanjangan",
+            text = if (mode == ScanMode.REQUEST_RETURN) "Ajukan Pengembalian" else "Ajukan Perpanjangan",
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold
         )
@@ -931,9 +1027,10 @@ private fun ModeToggle(
     ) {
         Row(modifier = Modifier.padding(4.dp)) {
             val modes = listOf(
-                ScanMode.BORROW to "Pinjam",
-                ScanMode.RETURN to "Kembali",
-                ScanMode.EXTEND to "Perpanjang"
+                ScanMode.CHECK_BOOK to "Cek",
+                ScanMode.REQUEST_BORROW to "Pinjam",
+                ScanMode.REQUEST_RETURN to "Kembali",
+                ScanMode.REQUEST_EXTENSION to "Perpanjang"
             )
 
             modes.forEach { (scanMode, label) ->

@@ -70,6 +70,14 @@ data class CategoryResponse(
     @SerializedName("books_count")
     val booksCount: Int = 0,
 
+    /** Gambar mosaic yang diunggah staf di web-staff (null → pakai icon+color). */
+    @SerializedName("cover_url")
+    val coverUrl: String? = null,
+
+    /** Urutan tampil pada grid kategori Beranda. */
+    @SerializedName("sort_order")
+    val sortOrder: Int = 0,
+
     @SerializedName("created_at")
     val createdAt: String? = null
 )
@@ -124,6 +132,19 @@ data class BookResponse(
     @SerializedName("available_stock")
     val availableStock: Int = 0,
 
+    @SerializedName("copies_total")
+    val copiesTotal: Int = 0,
+
+    @SerializedName("copies_available")
+    val copiesAvailable: Int = 0,
+
+    // Blueprint Fase 8: payload aditif — jumlah unit sedang dipinjam.
+    @SerializedName("copies_on_loan")
+    val copiesOnLoan: Int? = null,
+
+    @SerializedName("copies_maintenance")
+    val copiesMaintenance: Int = 0,
+
     @SerializedName("borrowed_count")
     val borrowedCount: Int = 0,
 
@@ -139,6 +160,10 @@ data class BookResponse(
     @SerializedName("total_borrowed")
     val totalBorrowed: Int = 0,
 
+    /** Jumlah peminjaman bulan berjalan (hanya dikirim endpoint `catalog/popular`). */
+    @SerializedName("borrowings_this_month")
+    val borrowingsThisMonth: Int = 0,
+
     @SerializedName("is_available")
     val isAvailable: Boolean? = null,
 
@@ -149,6 +174,13 @@ data class BookResponse(
     val effectiveAvailable: Boolean get() = isAvailable ?: (availableStock > 0)
     val effectiveRating: Float get() = averageRating ?: 0f
     val effectiveReviewCount: Int get() = if (totalReviews > 0) totalReviews else reviewCount
+
+    /**
+     * Blueprint Fase 8 (M-4): SATU rumus badge ketersediaan — selalu
+     * "X dari Y" bila data eksemplar ada, terlepas dari sumber layar.
+     */
+    fun availabilityLabel(): String? =
+        if (copiesTotal > 0) "$copiesAvailable dari $copiesTotal eksemplar" else null
 
     /**
      * Generate full cover URL from backend storage path
@@ -221,20 +253,14 @@ data class BookDetailResponse(
     @SerializedName("book")
     val book: BookResponse,
 
-    @SerializedName("reviews")
-    val reviews: ReviewsSummary? = null,
-
-    @SerializedName("member_review")
-    val memberReview: ReviewResponse? = null,
-
-    @SerializedName("can_review")
-    val canReview: Boolean = false,
-
     @SerializedName("has_active_borrowing")
     val hasActiveBorrowing: Boolean = false,
 
     @SerializedName("is_favorited")
-    val isFavorited: Boolean = false
+    val isFavorited: Boolean = false,
+
+    @SerializedName("copies_availability")
+    val copiesAvailability: CopyAvailability? = null
 ) {
     // Convenience properties for QR scanner and other screens
     val id: Int get() = book.id
@@ -246,97 +272,7 @@ data class BookDetailResponse(
 }
 
 /**
- * Reviews summary in book detail response
- */
-data class ReviewsSummary(
-    @SerializedName("recent")
-    val recent: List<ReviewResponse> = emptyList(),
-
-    @SerializedName("rating_distribution")
-    val ratingDistribution: Map<String, Int> = emptyMap()
-)
-
-// ==================== REVIEW ====================
-
-/**
- * Review response matching backend BookReview model
- * Variable naming matches web-staff BookReview interface
- */
-data class ReviewResponse(
-    @SerializedName("id")
-    val id: Int,
-
-    @SerializedName("book_id")
-    val bookId: Int? = null,
-
-    @SerializedName("member_id")
-    val memberId: Int? = null,
-
-    @SerializedName("rating")
-    val rating: Int,
-
-    @SerializedName("comment")
-    val comment: String? = null,
-
-    @SerializedName("is_reported")
-    val isReported: Boolean = false,
-
-    @SerializedName("report_reason")
-    val reportReason: String? = null,
-
-    @SerializedName("reported_at")
-    val reportedAt: String? = null,
-
-    @SerializedName("created_at")
-    val createdAt: String? = null,
-
-    @SerializedName("updated_at")
-    val updatedAt: String? = null,
-
-    // Relationships
-    @SerializedName("book")
-    val book: BookMinimal? = null,
-
-    @SerializedName("member")
-    val member: MemberMinimal? = null,
-
-    // Counts from withCount
-    @SerializedName("likes_count")
-    val likesCount: Int = 0,
-
-    @SerializedName("replies_count")
-    val repliesCount: Int = 0,
-
-    // Whether current member liked this review
-    @SerializedName("is_liked")
-    val isLiked: Boolean = false
-) {
-    fun getMemberName(): String = member?.name ?: "Anonim"
-    fun getMemberInitials(): String {
-        val name = member?.name ?: "A"
-        val parts = name.split(" ")
-        return if (parts.size >= 2) {
-            "${parts[0].first()}${parts[1].first()}".uppercase()
-        } else {
-            name.take(2).uppercase()
-        }
-    }
-    fun getFormattedDate(): String {
-        val date = createdAt ?: return ""
-        return try {
-            val parts = date.split("T")[0].split("-")
-            if (parts.size == 3) {
-                val months = listOf("", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
-                    "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
-                val month = parts[1].toIntOrNull() ?: 0
-                "${parts[2].toInt()} ${months.getOrElse(month) { "" }} ${parts[0]}"
-            } else date
-        } catch (e: Exception) { date.take(10) }
-    }
-}
-
-/**
- * Minimal book for relationship in review response
+ * Minimal book for relationships (borrowing, fine, comment)
  */
 data class BookMinimal(
     @SerializedName("id")
@@ -365,43 +301,6 @@ data class MemberMinimal(
     @SerializedName("photo")
     val photo: String? = null
 )
-
-// ==================== REVIEW REQUEST ====================
-
-/**
- * Request body for creating/updating a review
- */
-data class ReviewRequest(
-    @SerializedName("book_id")
-    val bookId: Int,
-
-    @SerializedName("rating")
-    val rating: Int,
-
-    @SerializedName("comment")
-    val comment: String
-)
-
-/**
- * Request body for updating a review
- */
-data class ReviewUpdateRequest(
-    @SerializedName("rating")
-    val rating: Int? = null,
-
-    @SerializedName("comment")
-    val comment: String? = null
-)
-
-/**
- * Request body for reporting a review
- */
-data class ReportReviewRequest(
-    @SerializedName("reason")
-    val reason: String
-)
-
-// ==================== HOME ====================
 
 /**
  * Home screen response matching backend MobileHomeController
@@ -496,97 +395,6 @@ data class LibraryInfoResponse(
 )
 
 /**
- * My review response wrapping
- */
-data class MyReviewResponse(
-    @SerializedName("review")
-    val review: ReviewResponse? = null,
-
-    @SerializedName("can_review")
-    val canReview: Boolean = false
-)
-
-// ==================== REVIEW REPLY ====================
-
-/**
- * Review reply response matching backend ReviewReply model
- */
-data class ReviewReplyResponse(
-    @SerializedName("id")
-    val id: Int,
-
-    @SerializedName("review_id")
-    val reviewId: Int,
-
-    @SerializedName("member_id")
-    val memberId: Int? = null,
-
-    @SerializedName("content")
-    val content: String,
-
-    @SerializedName("is_hidden")
-    val isHidden: Boolean = false,
-
-    @SerializedName("hidden_reason")
-    val hiddenReason: String? = null,
-
-    @SerializedName("created_at")
-    val createdAt: String? = null,
-
-    @SerializedName("updated_at")
-    val updatedAt: String? = null,
-
-    @SerializedName("member")
-    val member: MemberMinimal? = null
-) {
-    fun getMemberName(): String = member?.name ?: "Anonim"
-    fun getMemberInitials(): String {
-        val name = member?.name ?: "A"
-        val parts = name.split(" ")
-        return if (parts.size >= 2) {
-            "${parts[0].first()}${parts[1].first()}".uppercase()
-        } else {
-            name.take(2).uppercase()
-        }
-    }
-    fun getFormattedDate(): String {
-        val date = createdAt ?: return ""
-        return try {
-            val parts = date.split("T")[0].split("-")
-            if (parts.size == 3) {
-                val months = listOf("", "Jan", "Feb", "Mar", "Apr", "Mei", "Jun",
-                    "Jul", "Agu", "Sep", "Okt", "Nov", "Des")
-                val month = parts[1].toIntOrNull() ?: 0
-                "${parts[2].toInt()} ${months.getOrElse(month) { "" }} ${parts[0]}"
-            } else date
-        } catch (e: Exception) { date.take(10) }
-    }
-}
-
-/**
- * Request body for creating a review reply
- */
-data class ReviewReplyRequest(
-    @SerializedName("content")
-    val content: String
-)
-
-// ==================== LIKE TOGGLE ====================
-
-/**
- * Response for like toggle
- */
-data class LikeToggleResponse(
-    @SerializedName("is_liked")
-    val isLiked: Boolean,
-
-    @SerializedName("likes_count")
-    val likesCount: Int
-)
-
-// ==================== FAVORITE ====================
-
-/**
  * Response for favorite toggle
  */
 data class FavoriteToggleResponse(
@@ -615,3 +423,86 @@ data class FavoriteIdsResponse(
     @SerializedName("book_ids")
     val bookIds: List<Int> = emptyList()
 )
+
+/**
+ * Ringkasan ketersediaan eksemplar (API-01: tanpa kode unit).
+ *
+ * `byLocation` = rekap per rak, `items` = satu baris per eksemplar berisi
+ * status + rak tempat unit fisik berada.
+ */
+data class CopyAvailability(
+    @SerializedName("total")
+    val total: Int = 0,
+
+    @SerializedName("available")
+    val available: Int = 0,
+
+    @SerializedName("maintenance")
+    val maintenance: Int = 0,
+
+    @SerializedName("on_loan")
+    val onLoan: Int = 0,
+
+    @SerializedName("by_location")
+    val byLocation: List<CopyAvailabilityLocation> = emptyList(),
+
+    @SerializedName("items")
+    val items: List<CopyAvailabilityItem> = emptyList()
+)
+
+data class CopyAvailabilityLocation(
+    @SerializedName("code")
+    val code: String? = null,
+
+    @SerializedName("name")
+    val name: String? = null,
+
+    @SerializedName("floor")
+    val floor: String? = null,
+
+    @SerializedName("zone")
+    val zone: String? = null,
+
+    @SerializedName("shelf")
+    val shelf: String? = null,
+
+    @SerializedName("available")
+    val available: Int = 0,
+
+    @SerializedName("total")
+    val total: Int = 0,
+
+    @SerializedName("on_loan")
+    val onLoan: Int = 0,
+
+    @SerializedName("maintenance")
+    val maintenance: Int = 0
+) {
+    /** Label rak ringkas, mis. "Rak A-01-03 · Fiksi". */
+    val rackLabel: String
+        get() = buildList {
+            code?.takeIf { it.isNotBlank() }?.let { add("Rak $it") }
+            name?.takeIf { it.isNotBlank() }?.let { add(it) }
+        }.joinToString(" · ").ifBlank { "Rak belum ditentukan" }
+}
+
+data class CopyAvailabilityItem(
+    @SerializedName("seq")
+    val seq: Int = 0,
+
+    @SerializedName("status")
+    val status: String = "",
+
+    @SerializedName("status_label")
+    val statusLabel: String = "",
+
+    @SerializedName("loanable")
+    val loanable: Boolean = false,
+
+    @SerializedName("location")
+    val location: CopyAvailabilityLocation? = null
+) {
+    /** Nama eksemplar tanpa membocorkan kode unit. */
+    val label: String
+        get() = if (seq > 0) "Eksemplar $seq" else "Eksemplar"
+}

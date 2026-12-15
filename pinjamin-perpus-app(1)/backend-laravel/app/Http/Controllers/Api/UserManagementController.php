@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Member;
+use App\Models\User;
 use App\Traits\ApiResponse;
 use Illuminate\Http\Request;
 
@@ -16,7 +17,7 @@ class UserManagementController extends Controller
      */
     public function index(Request $request)
     {
-        $query = Member::query();
+        $query = Member::with('user');
 
         if ($request->has('search') && $request->search) {
             $search = $request->search;
@@ -47,12 +48,12 @@ class UserManagementController extends Controller
         ];
 
         $sortBy = $request->get('sort_by', 'created_at');
-        if (!in_array($sortBy, $allowedSortBy, true)) {
+        if (! in_array($sortBy, $allowedSortBy, true)) {
             $sortBy = 'created_at';
         }
 
         $sortOrder = strtolower($request->get('sort_order', 'desc'));
-        if (!in_array($sortOrder, ['asc', 'desc'], true)) {
+        if (! in_array($sortOrder, ['asc', 'desc'], true)) {
             $sortOrder = 'desc';
         }
 
@@ -64,16 +65,17 @@ class UserManagementController extends Controller
         $users->getCollection()->transform(function (Member $member) {
             return [
                 'id' => $member->id,
-                'name' => $member->name,
-                'email' => $member->email,
-                'phone' => $member->phone,
+                'user_id' => $member->user_id,
+                'name' => $member->user ? $member->user->name : $member->name,
+                'email' => $member->user ? $member->user->email : $member->email,
+                'phone' => $member->user ? $member->user->phone : $member->phone,
                 'status' => $member->status,
                 'account_type' => $member->account_type,
                 'member_id' => $member->member_id,
                 'membership_status' => $this->membershipStatus($member),
                 'membership_requested_at' => $member->membership_requested_at,
                 'membership_rejection_reason' => $member->membership_rejection_reason,
-                'photo' => $member->photo,
+                'photo' => $member->user ? $member->user->photo : $member->photo,
                 'created_at' => $member->created_at,
             ];
         });
@@ -86,22 +88,26 @@ class UserManagementController extends Controller
      */
     public function show(Member $user)
     {
+        $member = $user;
+        $centralUser = $member->user ?: User::find($member->user_id);
+
         return $this->successResponse([
-            'id' => $user->id,
-            'name' => $user->name,
-            'email' => $user->email,
-            'phone' => $user->phone,
-            'address' => $user->address,
-            'type' => $user->type,
-            'status' => $user->status,
-            'account_type' => $user->account_type,
-            'member_id' => $user->member_id,
-            'membership_status' => $this->membershipStatus($user),
-            'membership_contact_email' => $user->membership_contact_email,
-            'membership_requested_at' => $user->membership_requested_at,
-            'membership_rejection_reason' => $user->membership_rejection_reason,
-            'photo' => $user->photo,
-            'created_at' => $user->created_at,
+            'id' => $member->id,
+            'user_id' => $centralUser ? $centralUser->id : $member->user_id,
+            'name' => $centralUser ? $centralUser->name : $member->name,
+            'email' => $centralUser ? $centralUser->email : $member->email,
+            'phone' => $centralUser ? $centralUser->phone : $member->phone,
+            'address' => $member->address,
+            'type' => $member->type,
+            'status' => $member->status,
+            'account_type' => $member->account_type,
+            'member_id' => $member->member_id,
+            'membership_status' => $this->membershipStatus($member),
+            'membership_contact_email' => $member->membership_contact_email,
+            'membership_requested_at' => $member->membership_requested_at,
+            'membership_rejection_reason' => $member->membership_rejection_reason,
+            'photo' => $centralUser ? $centralUser->photo : $member->photo,
+            'created_at' => $member->created_at,
         ]);
     }
 
@@ -114,11 +120,18 @@ class UserManagementController extends Controller
             'status' => 'required|in:active,blocked',
         ]);
 
-        $user->update([
+        $member = $user;
+        $member->update([
             'status' => $request->status,
         ]);
 
-        return $this->successResponse($user->fresh(), 'Status user berhasil diperbarui');
+        if ($member->user_id) {
+            User::where('id', $member->user_id)->update([
+                'status' => $request->status === 'blocked' ? 'blocked' : 'active',
+            ]);
+        }
+
+        return $this->successResponse($member->fresh(), 'Status user berhasil diperbarui');
     }
 
     private function membershipStatus(Member $member): string

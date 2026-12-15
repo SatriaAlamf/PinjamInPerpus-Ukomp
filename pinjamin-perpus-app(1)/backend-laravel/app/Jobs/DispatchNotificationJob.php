@@ -23,8 +23,7 @@ class DispatchNotificationJob implements ShouldQueue
         public array $payload = [],
         public ?array $channels = null,
         public ?string $idempotencyKey = null
-    ) {
-    }
+    ) {}
 
     public function handle(NotificationOrchestratorService $orchestrator): void
     {

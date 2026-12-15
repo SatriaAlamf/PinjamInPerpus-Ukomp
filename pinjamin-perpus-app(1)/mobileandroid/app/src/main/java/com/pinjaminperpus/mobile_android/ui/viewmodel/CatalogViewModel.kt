@@ -7,6 +7,8 @@ import com.pinjaminperpus.mobile_android.data.local.AuthPreferences
 import com.pinjaminperpus.mobile_android.data.remote.ApiConfig
 import com.pinjaminperpus.mobile_android.data.remote.response.*
 import com.pinjaminperpus.mobile_android.data.repository.BookRepository
+import com.pinjaminperpus.mobile_android.ui.screens.catalog.catalogtheme.CatalogFilters
+import com.pinjaminperpus.mobile_android.ui.screens.catalog.catalogtheme.CatalogSort
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
@@ -28,6 +30,9 @@ class CatalogViewModel(application: Application) : AndroidViewModel(application)
     private val authPreferences = AuthPreferences(application.applicationContext)
     private val apiService = ApiConfig.provideApiService(authPreferences)
     private val bookRepository = BookRepository(apiService)
+    private val socialRepository = com.pinjaminperpus.mobile_android.data.repository.SocialRepository(apiService)
+    private val catalogRepository =
+        com.pinjaminperpus.mobile_android.data.repository.CatalogRepository(apiService)
 
     // ==================== CATEGORIES ====================
 
@@ -41,6 +46,10 @@ class CatalogViewModel(application: Application) : AndroidViewModel(application)
 
     private val _books = MutableStateFlow<List<BookResponse>>(emptyList())
     val books: StateFlow<List<BookResponse>> = _books.asStateFlow()
+
+    // Jelajah: hasil pembaca untuk query aktif
+    private val _readers = MutableStateFlow<List<com.pinjaminperpus.mobile_android.data.remote.response.SocialUserSummaryResponse>>(emptyList())
+    val readers: StateFlow<List<com.pinjaminperpus.mobile_android.data.remote.response.SocialUserSummaryResponse>> = _readers.asStateFlow()
 
     private val _pagination = MutableStateFlow<PaginationInfo?>(null)
     val pagination: StateFlow<PaginationInfo?> = _pagination.asStateFlow()
@@ -78,6 +87,45 @@ class CatalogViewModel(application: Application) : AndroidViewModel(application)
     private val _totalBooks = MutableStateFlow(0)
     val totalBooks: StateFlow<Int> = _totalBooks.asStateFlow()
 
+    // ==================== STATE KATALOG BARU ====================
+
+    /** Filter lanjutan (kategori, ketersediaan, bahasa, tahun, halaman, penulis, penerbit). */
+    private val _filters = MutableStateFlow(CatalogFilters())
+    val filters: StateFlow<CatalogFilters> = _filters.asStateFlow()
+
+    /** Urutan aktif — setiap opsi memetakan ke `sort_by`/`sort_order` backend. */
+    private val _sort = MutableStateFlow(CatalogSort.RELEVANCE)
+    val sort: StateFlow<CatalogSort> = _sort.asStateFlow()
+
+    /** true = tampilan grid, false = tampilan list. */
+    private val _gridView = MutableStateFlow(true)
+    val gridView: StateFlow<Boolean> = _gridView.asStateFlow()
+
+    /** Pilihan bahasa diambil dari data nyata yang sedang dimuat. */
+    private val _languages = MutableStateFlow<List<String>>(emptyList())
+    val languages: StateFlow<List<String>> = _languages.asStateFlow()
+
+    // Rak Discovery (frame "Katalog — Discovery")
+    private val _newArrivals = MutableStateFlow<List<BookResponse>>(emptyList())
+    val newArrivals: StateFlow<List<BookResponse>> = _newArrivals.asStateFlow()
+
+    private val _topRated = MutableStateFlow<List<BookResponse>>(emptyList())
+    val topRated: StateFlow<List<BookResponse>> = _topRated.asStateFlow()
+
+    private val _collections = MutableStateFlow<List<ReadingListResponse>>(emptyList())
+    val collections: StateFlow<List<ReadingListResponse>> = _collections.asStateFlow()
+
+    private val _discoveryLoading = MutableStateFlow(true)
+    val discoveryLoading: StateFlow<Boolean> = _discoveryLoading.asStateFlow()
+
+    /**
+     * Rak khusus yang dibuka dari Beranda. `null` = katalog biasa.
+     * `for-you` memakai endpoint rekomendasi nyata (`mobile/catalog/recommendations`),
+     * bukan sortir biasa, karena isinya sudah dipilihkan backend.
+     */
+    private val _feedMode = MutableStateFlow<String?>(null)
+    val feedMode: StateFlow<String?> = _feedMode.asStateFlow()
+
     private var searchJob: Job? = null
     private var currentPage = 1
 
@@ -85,6 +133,53 @@ class CatalogViewModel(application: Application) : AndroidViewModel(application)
         loadCategories()
         loadBooks()
         loadFavoriteIds()
+        loadDiscovery()
+    }
+
+    /**
+     * Rak Discovery: buku terbaru, rating tertinggi, dan koleksi tematik publik.
+     * Semua memakai endpoint yang sudah ada.
+     */
+    fun loadDiscovery() {
+        viewModelScope.launch {
+            _discoveryLoading.value = true
+
+            bookRepository.getAllBooks(sortBy = "created_at", sortOrder = "desc", perPage = 8, page = 1)
+                .onSuccess { (items, _) -> _newArrivals.value = items }
+
+            bookRepository.getAllBooks(sortBy = "rating", sortOrder = "desc", perPage = 8, page = 1)
+                .onSuccess { (items, _) ->
+                    _topRated.value = items.filter { it.effectiveRating > 0f }.ifEmpty { items }
+                }
+
+            socialRepository.discoverLists(page = 1)
+                .onSuccess { (lists, _) -> _collections.value = lists }
+
+            _discoveryLoading.value = false
+        }
+    }
+
+    fun setFilters(newFilters: CatalogFilters) {
+        _filters.value = newFilters
+        _selectedCategoryId.value = newFilters.categoryId
+        currentPage = 1
+        loadBooks()
+    }
+
+    fun clearFilters() {
+        setFilters(CatalogFilters())
+    }
+
+    fun setSortOption(option: CatalogSort) {
+        _sort.value = option
+        _sortBy.value = option.sortBy ?: "relevance"
+        _sortOrder.value = option.sortOrder
+        currentPage = 1
+        loadBooks()
+    }
+
+    fun setGridView(grid: Boolean) {
+        _gridView.value = grid
     }
 
     // ==================== ACTIONS ====================
@@ -111,14 +206,37 @@ class CatalogViewModel(application: Application) : AndroidViewModel(application)
             delay(400) // debounce 400ms
             currentPage = 1
             loadBooks()
+            loadReaders(query)
         }
     }
 
     /**
-     * Set selected category filter
+     * Jelajah: hasil pembaca untuk query aktif (profil publik).
      */
-    fun setSelectedCategory(categoryId: Int?) {
+    private fun loadReaders(query: String) {
+        if (query.isBlank() || query.length < 2) {
+            _readers.value = emptyList()
+            return
+        }
+
+        viewModelScope.launch {
+            socialRepository.searchUsers(query, page = 1)
+                .onSuccess { (readers, _) ->
+                    _readers.value = readers
+                }
+                .onFailure {
+                    _readers.value = emptyList()
+                }
+        }
+    }
+
+    /**
+     * Set selected category filter. Nama kategori ikut disimpan supaya chip filter aktif bisa
+     * menampilkan label yang benar.
+     */
+    fun setSelectedCategory(categoryId: Int?, categoryName: String? = null) {
         _selectedCategoryId.value = categoryId
+        _filters.value = _filters.value.copy(categoryId = categoryId, categoryName = categoryName)
         currentPage = 1
         loadBooks()
     }
@@ -150,6 +268,8 @@ class CatalogViewModel(application: Application) : AndroidViewModel(application)
      * Load next page of books
      */
     fun loadMore() {
+        // Rak rekomendasi dikirim sekaligus oleh backend, tidak berhalaman.
+        if (_feedMode.value == "for-you") return
         val paginationInfo = _pagination.value ?: return
         if (currentPage >= paginationInfo.lastPage) return
         if (_isLoadingMore.value) return
@@ -175,12 +295,48 @@ class CatalogViewModel(application: Application) : AndroidViewModel(application)
     }
 
     /**
+     * Buka rak "Pilihan Untukmu": memakai rekomendasi backend apa adanya.
+     */
+    fun openForYou(limit: Int = 30) {
+        _feedMode.value = "for-you"
+        currentPage = 1
+        viewModelScope.launch {
+            _isLoading.value = true
+            _error.value = null
+            catalogRepository.getRecommendations(limit = limit)
+                .onSuccess { items ->
+                    _books.value = items
+                    _pagination.value = null
+                    _totalBooks.value = items.size
+                    _languages.value = items.mapNotNull { it.language?.takeIf { l -> l.isNotBlank() } }
+                        .distinct()
+                        .sorted()
+                }
+                .onFailure { exception ->
+                    _error.value = exception.message
+                    _books.value = emptyList()
+                    _totalBooks.value = 0
+                }
+            _isLoading.value = false
+        }
+    }
+
+    /** Keluar dari rak khusus dan kembali ke katalog biasa. */
+    fun closeFeedMode() {
+        if (_feedMode.value == null) return
+        _feedMode.value = null
+        currentPage = 1
+        loadBooks()
+    }
+
+    /**
      * Refresh all data
      */
     fun refresh() {
         currentPage = 1
         loadCategories()
-        loadBooks()
+        loadDiscovery()
+        if (_feedMode.value == "for-you") openForYou() else loadBooks()
     }
 
     /**
@@ -196,6 +352,10 @@ class CatalogViewModel(application: Application) : AndroidViewModel(application)
                 _books.value = bookList
                 _pagination.value = paginationInfo
                 _totalBooks.value = paginationInfo?.total ?: bookList.size
+                // Pilihan bahasa mengikuti data nyata
+                _languages.value = bookList.mapNotNull { it.language?.takeIf { l -> l.isNotBlank() } }
+                    .distinct()
+                    .sorted()
             }.onFailure { exception ->
                 _error.value = exception.message
                 _books.value = emptyList()
@@ -210,76 +370,50 @@ class CatalogViewModel(application: Application) : AndroidViewModel(application)
      * Fetch books from API based on current filters
      */
     private suspend fun fetchBooks(page: Int): Result<Pair<List<BookResponse>, PaginationInfo?>> {
-        val query = _searchQuery.value
-        val categoryId = _selectedCategoryId.value
-        val filter = _selectedFilter.value
-        val sort = _sortBy.value
-        val order = _sortOrder.value
+        val query = _searchQuery.value.trim()
+        val filters = _filters.value
+        val sort = _sort.value
 
-        val availableFilter = when (filter) {
-            "Tersedia" -> true
-            else -> null
+        val sortBy = sort.sortBy
+        val sortOrder = sort.sortOrder
+
+        if (_selectedFilter.value == "Favorit") {
+            return bookRepository.getFavoriteBooks(perPage = 20, page = page)
         }
 
-        return if (query.isNotBlank() && query.length >= 2) {
-            // Search mode
+        return if (query.length >= 2) {
             bookRepository.searchBooks(
                 query = query,
-                categoryId = categoryId,
-                available = availableFilter,
-                sortBy = if (sort == "relevance") null else sort,
-                sortOrder = order,
-                perPage = 20,
-                page = page
-            )
-        } else if (categoryId != null) {
-            // Category mode
-            bookRepository.getBooksByCategory(
-                categoryId = categoryId,
-                search = null,
-                available = availableFilter,
-                sortBy = sort,
-                sortOrder = order,
+                categoryId = filters.categoryId,
+                available = filters.availableOnly.takeIf { it },
+                language = filters.language,
+                yearFrom = filters.yearFrom,
+                yearTo = filters.yearTo,
+                pagesMin = filters.pagesMin,
+                pagesMax = filters.pagesMax,
+                author = filters.author,
+                publisher = filters.publisher,
+                sortBy = sortBy,
+                sortOrder = sortOrder,
                 perPage = 20,
                 page = page
             )
         } else {
-            // All books - use search with empty-ish query or get all via public endpoint
-            bookRepository.searchBooks(
-                query = if (query.isBlank()) "  " else query, // backend needs min 2 chars
-                categoryId = null,
-                available = availableFilter,
-                sortBy = sort,
-                sortOrder = order,
+            bookRepository.getAllBooks(
+                categoryId = filters.categoryId,
+                available = filters.availableOnly.takeIf { it },
+                language = filters.language,
+                yearFrom = filters.yearFrom,
+                yearTo = filters.yearTo,
+                pagesMin = filters.pagesMin,
+                pagesMax = filters.pagesMax,
+                author = filters.author,
+                publisher = filters.publisher,
+                sortBy = sortBy,
+                sortOrder = sortOrder,
                 perPage = 20,
                 page = page
-            ).let { result ->
-                if (result.isFailure) {
-                    // Fallback: use public books endpoint
-                    try {
-                        val response = apiService.getBooks(
-                            search = if (query.isBlank()) null else query,
-                            categoryId = null,
-                            page = page,
-                            perPage = 20
-                        )
-                        if (response.isSuccessful) {
-                            val body = response.body()
-                            if (body != null && body.success) {
-                                Result.success(Pair(body.data ?: emptyList(), body.pagination))
-                            } else {
-                                Result.failure(Exception("Gagal memuat buku"))
-                            }
-                        } else {
-                            Result.failure(Exception("Gagal memuat buku"))
-                        }
-                    } catch (e: Exception) {
-                        Result.failure(Exception("Tidak dapat terhubung ke server"))
-                    }
-                } else {
-                    result
-                }
-            }
+            )
         }
     }
 

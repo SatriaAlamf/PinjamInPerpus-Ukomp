@@ -1,1084 +1,778 @@
 package com.pinjaminperpus.mobile_android.ui.screens.profile
 
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.platform.LocalContext
+import android.content.Intent
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.IosShare
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PersonSearch
+import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.google.android.gms.auth.api.signin.GoogleSignInOptions
-import com.pinjaminperpus.mobile_android.R
-import com.pinjaminperpus.mobile_android.ui.components.LogoutConfirmationDialog
-import com.pinjaminperpus.mobile_android.ui.components.QrCodeDisplay
-import com.pinjaminperpus.mobile_android.ui.theme.*
-import com.pinjaminperpus.mobile_android.ui.viewmodel.AuthViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.pinjaminperpus.mobile_android.data.remote.ApiConfig
+import com.pinjaminperpus.mobile_android.data.remote.response.CollectionEntryResponse
+import com.pinjaminperpus.mobile_android.data.remote.response.ProfileRatingResponse
+import com.pinjaminperpus.mobile_android.data.remote.response.ReadingListResponse
+import com.pinjaminperpus.mobile_android.data.remote.response.SocialProfileResponse
+import com.pinjaminperpus.mobile_android.ui.screens.profile.profiletheme.ProfButton
+import com.pinjaminperpus.mobile_android.ui.screens.profile.profiletheme.ProfButtonStyle
+import com.pinjaminperpus.mobile_android.ui.screens.profile.profiletheme.ProfChip
+import com.pinjaminperpus.mobile_android.ui.screens.profile.profiletheme.ProfColors
+import com.pinjaminperpus.mobile_android.ui.screens.profile.profiletheme.ProfCover
+import com.pinjaminperpus.mobile_android.ui.screens.profile.profiletheme.ProfCoverFan
+import com.pinjaminperpus.mobile_android.ui.screens.profile.profiletheme.ProfEmptyState
+import com.pinjaminperpus.mobile_android.ui.screens.profile.profiletheme.ProfFormat
+import com.pinjaminperpus.mobile_android.ui.screens.profile.profiletheme.ProfSkeletonBox
+import com.pinjaminperpus.mobile_android.ui.screens.profile.profiletheme.ProfText
+import com.pinjaminperpus.mobile_android.ui.screens.profile.profiletheme.ProfAvatar
+import com.pinjaminperpus.mobile_android.ui.screens.profile.profiletheme.ProfBookTile
+import com.pinjaminperpus.mobile_android.ui.screens.profile.profiletheme.ProfStatStrip
+import com.pinjaminperpus.mobile_android.ui.screens.profile.profiletheme.ProfTabStrip
+import com.pinjaminperpus.mobile_android.ui.viewmodel.PrivacySettingsViewModel
+import com.pinjaminperpus.mobile_android.ui.viewmodel.ProfileTabsViewModel
+import com.pinjaminperpus.mobile_android.ui.viewmodel.SocialProfileViewModel
 
-@OptIn(ExperimentalMaterial3Api::class)
+private const val TAB_BOOKS = 0
+private const val TAB_RATINGS = 1
+private const val TAB_LISTS = 2
+
+/**
+ * Profil sendiri — desain "Profil Saya" (frame 02–05 prototipe).
+ *
+ * Sumber data nyata:
+ * - `GET mobile/social/profile/me`  → SocialProfileResponse (nama, @username, bio, avatar,
+ *   statistik Buku/Pengikut/Mengikuti, tab yang boleh dilihat)
+ * - `GET mobile/social/profiles/me/collection` → CollectionEntryResponse (tab Buku Saya)
+ * - `GET mobile/social/profiles/me/ratings`    → ProfileRatingResponse (tab Rating)
+ * - `GET mobile/social/lists`                  → ReadingListResponse (tab Koleksi)
+ * - `GET mobile/social/privacy`                → label "Terlihat: …" pada tab Rating
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ProfileScreen(
-    authViewModel: AuthViewModel,
-    onNotificationClick: () -> Unit,
-    onLogoutClick: () -> Unit,
-    onEditProfileClick: () -> Unit,
-    onSettingsClick: () -> Unit,
-    onAboutClick: () -> Unit,
-    onHelpClick: () -> Unit,
-    onFinePaymentClick: () -> Unit
+    onOpenSettings: () -> Unit,
+    onEditProfile: () -> Unit,
+    onOpenFollowers: (String) -> Unit,
+    onOpenFollowing: (String) -> Unit,
+    onOpenBook: (Int) -> Unit,
+    onOpenLists: () -> Unit,
+    onOpenList: (String) -> Unit,
+    onOpenExplore: () -> Unit,
+    onOpenModeration: () -> Unit = {},
+    onOpenSearch: () -> Unit = {},
+    profileViewModel: SocialProfileViewModel = viewModel(factory = SocialProfileViewModel.factory(androidx.compose.ui.platform.LocalContext.current.applicationContext as android.app.Application)),
+    tabsViewModel: ProfileTabsViewModel = viewModel(factory = ProfileTabsViewModel.factory(null, androidx.compose.ui.platform.LocalContext.current.applicationContext as android.app.Application)),
+    privacyViewModel: PrivacySettingsViewModel = viewModel(factory = PrivacySettingsViewModel.factory(androidx.compose.ui.platform.LocalContext.current.applicationContext as android.app.Application))
 ) {
-    var showLogoutDialog by remember { mutableStateOf(false) }
-    val scrollState = rememberScrollState()
     val context = LocalContext.current
-    val webClientId = remember { context.getString(R.string.google_web_client_id).trim() }
-    val googleSignInClient = remember {
-        val gsoBuilder = GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
-            .requestEmail()
+    val profileState by profileViewModel.state.collectAsState()
+    val tabsState by tabsViewModel.state.collectAsState()
+    val privacyState by privacyViewModel.state.collectAsState()
 
-        if (webClientId.isNotEmpty()) {
-            gsoBuilder.requestIdToken(webClientId)
-        }
+    var selectedTab by remember { mutableIntStateOf(TAB_BOOKS) }
+    var bioExpanded by remember { mutableStateOf(false) }
+    var selectedChip by remember { mutableStateOf(ProfFormat.STATUS_ALL) }
 
-        GoogleSignIn.getClient(context, gsoBuilder.build())
-    }
-
-    // Observe member data from AuthViewModel - matches web-staff authStore.staff
-    val memberName by authViewModel.memberName.collectAsState()
-    val memberEmail by authViewModel.memberEmail.collectAsState()
-    val memberCode by authViewModel.memberCode.collectAsState()
-    val memberPhoto by authViewModel.memberPhoto.collectAsState()
-    val memberPhone by authViewModel.memberPhone.collectAsState()
-    val memberAddress by authViewModel.memberAddress.collectAsState()
-    val memberType by authViewModel.memberType.collectAsState()
-    val memberStatus by authViewModel.memberStatus.collectAsState()
-    val accountType by authViewModel.accountType.collectAsState()
-    val canUseMemberFeatures by authViewModel.canUseMemberFeatures.collectAsState()
-    val profile by authViewModel.profile.collectAsState()
-    val loading by authViewModel.loading.collectAsState()
-
-    var showRequestMemberDialog by remember { mutableStateOf(false) }
-    var requestPhone by remember { mutableStateOf("") }
-    var requestAddress by remember { mutableStateOf("") }
-    var requestType by remember { mutableStateOf("Umum") }
-    var requestIdentityCard by remember { mutableStateOf("") }
-
-    // Fetch profile on first load
     LaunchedEffect(Unit) {
-        authViewModel.fetchProfile()
+        profileViewModel.load()
+        tabsViewModel.load()
+        privacyViewModel.load()
     }
 
-    val displayName = memberName ?: "Member"
-    val displayEmail = memberEmail ?: ""
-    val displayMemberCode = memberCode ?: "-"
-    val statistics = profile?.statistics
-    val isPendingMembership = accountType == "member" && memberStatus == "pending"
+    val profile = profileState.profile
+    val username = profile?.username.orEmpty()
 
-    var isRefreshing by remember { mutableStateOf(false) }
-    LaunchedEffect(loading) {
-        if (!loading) isRefreshing = false
+    fun shareProfile() {
+        val text = buildString {
+            append(profile?.displayName ?: "Profil")
+            if (username.isNotBlank()) append(" (@$username)")
+            append(" di PinjamIn Perpus")
+        }
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        context.startActivity(Intent.createChooser(intent, "Bagikan profil"))
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
+            .background(ProfColors.Bg)
+            .statusBarsPadding()
     ) {
-        // Top App Bar
+        // ---- Bar judul 64dp ----
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+                .height(64.dp)
+                .background(ProfColors.Bg)
+                .padding(start = 16.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Profil", style = ProfText.HeaderTitle, modifier = Modifier.weight(1f))
+            IconButton(onClick = onOpenSearch) {
+                Icon(
+                    Icons.Outlined.PersonSearch,
+                    contentDescription = "Cari pembaca",
+                    tint = ProfColors.Body,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            IconButton(onClick = { shareProfile() }, enabled = profile != null) {
+                Icon(
+                    Icons.Outlined.IosShare,
+                    contentDescription = "Bagikan profil",
+                    tint = ProfColors.Body,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            IconButton(onClick = onOpenSettings) {
+                Icon(
+                    Icons.Outlined.Tune,
+                    contentDescription = "Pengaturan",
+                    tint = ProfColors.Body,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(ProfColors.Line))
+
+        when {
+            profileState.loading && profile == null -> ProfileSkeleton()
+
+            profileState.error != null && profile == null -> {
+                Column(
+                    Modifier.fillMaxSize(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    ProfEmptyState(
+                        title = "Profil tidak dapat dimuat",
+                        body = profileState.error ?: "Periksa koneksi lalu coba lagi.",
+                        actionLabel = "Coba Lagi",
+                        onAction = { profileViewModel.load() }
+                    )
+                }
+            }
+
+            profile == null -> ProfileSkeleton()
+
+            else -> {
+                LazyColumn(
+                    state = rememberLazyListState(),
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 88.dp)
+                ) {
+                    item(key = "header") {
+                        ProfileHeaderBlock(
+                            profile = profile,
+                            bioExpanded = bioExpanded,
+                            onToggleBio = { bioExpanded = !bioExpanded },
+                            onEditProfile = onEditProfile,
+                            onShare = { shareProfile() },
+                            onFollowers = { onOpenFollowers(username) },
+                            onFollowing = { onOpenFollowing(username) },
+                            onModeration = onOpenModeration
+                        )
+                    }
+
+                    stickyHeader(key = "tabs") {
+                        Column(Modifier.background(ProfColors.Bg)) {
+                            ProfTabStrip(
+                                labels = listOf("Buku Saya", "Rating", "Koleksi"),
+                                selected = selectedTab,
+                                onSelect = { selectedTab = it }
+                            )
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(ProfColors.Line))
+                        }
+                    }
+
+                    when (selectedTab) {
+                        TAB_RATINGS -> ratingsSection(
+                            state = tabsState,
+                            visibility = privacyState.settings?.ratingsVisibility,
+                            isSelf = profile.isSelf,
+                            onOpenBook = onOpenBook,
+                            onLoadMore = { tabsViewModel.loadMoreRatings() }
+                        )
+
+                        TAB_LISTS -> listsSection(
+                            state = tabsState,
+                            total = profile.stats.lists,
+                            isSelf = profile.isSelf,
+                            onOpenLists = onOpenLists,
+                            onOpenList = onOpenList,
+                            onLoadMore = { tabsViewModel.loadMoreLists() }
+                        )
+
+                        else -> booksSection(
+                            state = tabsState,
+                            selectedChip = selectedChip,
+                            onSelectChip = { selectedChip = it },
+                            onOpenBook = onOpenBook,
+                            onOpenExplore = onOpenExplore,
+                            onLoadMore = { tabsViewModel.loadMoreCollection() }
+                        )
+                    }
+
+                    item(key = "bottom-space") { Spacer(Modifier.height(24.dp)) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileHeaderBlock(
+    profile: SocialProfileResponse,
+    bioExpanded: Boolean,
+    onToggleBio: () -> Unit,
+    onEditProfile: () -> Unit,
+    onShare: () -> Unit,
+    onFollowers: () -> Unit,
+    onFollowing: () -> Unit,
+    onModeration: () -> Unit
+) {
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box {
+                ProfAvatar(
+                    displayName = profile.displayName,
+                    avatarUrl = profile.avatarUrl,
+                    size = 76.dp,
+                    seed = profile.username
+                )
+                // Tombol kamera pada avatar (klik → Edit Profil → Ubah foto)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(ProfColors.Green)
+                        .border(2.dp, ProfColors.Bg, CircleShape)
+                        .clickableNoRipple(onEditProfile),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Outlined.PhotoCamera,
+                        contentDescription = "Ubah foto profil",
+                        tint = ProfColors.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    profile.displayName,
+                    style = ProfText.DisplayName,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text("@${profile.username}", style = ProfText.Handle, maxLines = 1)
+            }
+        }
+
+        if (!profile.bio.isNullOrBlank()) {
+            Spacer(Modifier.height(14.dp))
+            Text(
+                profile.bio,
+                style = ProfText.Bio,
+                maxLines = if (bioExpanded) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (profile.bio.length > 90) {
+                Text(
+                    if (bioExpanded) "Sembunyikan" else "Lihat selengkapnya",
+                    style = ProfText.Link,
+                    modifier = Modifier
+                        .padding(top = 4.dp, bottom = 2.dp)
+                        .clickableNoRipple(onToggleBio)
+                )
+            }
+        }
+
+        if (profile.profileVisibility == "private") {
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Outlined.Lock,
+                    contentDescription = null,
+                    tint = ProfColors.Muted,
+                    modifier = Modifier.size(13.dp)
+                )
+                Spacer(Modifier.width(4.dp))
+                Text("Akun privat", style = ProfText.Meta)
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+        ProfStatStrip(
+            books = profile.stats.booksRead,
+            followers = profile.stats.followers,
+            following = profile.stats.following,
+            onBooks = {},
+            onFollowers = onFollowers,
+            onFollowing = onFollowing
+        )
+        Spacer(Modifier.height(18.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ProfButton(
+                label = "Edit Profil",
+                onClick = onEditProfile,
+                modifier = Modifier.weight(1f),
+                style = ProfButtonStyle.PrimaryTint
+            )
+            ProfButton(
+                label = "Bagikan Profil",
+                onClick = onShare,
+                modifier = Modifier.weight(1f),
+                style = ProfButtonStyle.Outline
+            )
+        }
+
+        if (profile.capabilities.canModerate) {
+            Spacer(Modifier.height(8.dp))
+            ProfButton(
+                label = "Status Moderasi",
+                onClick = onModeration,
+                modifier = Modifier.fillMaxWidth(),
+                style = ProfButtonStyle.Outline
+            )
+        }
+
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+// ==================== TAB BUKU SAYA ====================
+
+private fun androidx.compose.foundation.lazy.LazyListScope.booksSection(
+    state: com.pinjaminperpus.mobile_android.ui.viewmodel.ProfileTabsUiState,
+    selectedChip: String,
+    onSelectChip: (String) -> Unit,
+    onOpenBook: (Int) -> Unit,
+    onOpenExplore: () -> Unit,
+    onLoadMore: () -> Unit
+) {
+    item(key = "chips") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            ProfFormat.collectionChips.forEach { (key, label) ->
+                ProfChip(label = label, active = key == selectedChip, onClick = { onSelectChip(key) })
+            }
+        }
+    }
+
+    if (state.collectionLoading && state.collectionItems.isEmpty()) {
+        items(2) { SkeletonGrid() }
+        return
+    }
+
+    if (state.collectionLocked) {
+        item(key = "locked") {
+            ProfEmptyState(
+                title = "Buku Saya tidak ditampilkan",
+                body = "Pemilik akun membatasi Buku Saya untuk pengikut yang disetujui.",
+                icon = Icons.Outlined.Lock
+            )
+        }
+        return
+    }
+
+    val filtered = state.collectionItems.filter { entry ->
+        when (selectedChip) {
+            ProfFormat.STATUS_ALL -> true
+            ProfFormat.STATUS_FAVORITE -> entry.isFavorite
+            else -> entry.status == selectedChip
+        }
+    }
+
+    if (filtered.isEmpty()) {
+        item(key = "empty") {
+            if (state.collectionItems.isEmpty()) {
+                ProfEmptyState(
+                    title = "Buku Saya masih kosong",
+                    body = "Simpan buku yang ingin, sedang, atau sudah kamu baca. Status ini terpisah dari peminjaman di perpustakaan.",
+                    actionLabel = "Cari Buku di Jelajah",
+                    onAction = onOpenExplore
+                )
+            } else {
+                ProfEmptyState(
+                    title = "Belum ada buku di filter ini",
+                    body = "Coba pilih status lain atau simpan buku baru ke Buku Saya.",
+                    actionLabel = "Lihat Semua",
+                    onAction = { onSelectChip(ProfFormat.STATUS_ALL) }
+                )
+            }
+        }
+        return
+    }
+
+    addGrid(of = filtered, columns = 3) { entry ->
+        ProfBookTile(
+            title = entry.book?.title,
+            author = entry.book?.author,
+            coverUrl = entry.book?.coverUrl ?: entry.book?.cover,
+            status = entry.status,
+            favorite = entry.isFavorite,
+            onClick = { entry.book?.id?.let(onOpenBook) }
+        )
+    }
+
+    if (state.collectionPage < state.collectionLastPage) {
+        item(key = "more") {
+            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                ProfButton(label = "Muat lebih banyak", onClick = onLoadMore, style = ProfButtonStyle.Outline)
+            }
+        }
+    }
+}
+
+// ==================== TAB RATING ====================
+
+private fun androidx.compose.foundation.lazy.LazyListScope.ratingsSection(
+    state: com.pinjaminperpus.mobile_android.ui.viewmodel.ProfileTabsUiState,
+    visibility: String?,
+    isSelf: Boolean,
+    onOpenBook: (Int) -> Unit,
+    onLoadMore: () -> Unit
+) {
+    item(key = "rating-info") {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Profil",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.ExtraBold
+                if (state.ratingsItems.isEmpty()) "Belum ada buku yang diberi rating"
+                else "${state.ratingsItems.size} buku diberi rating · urut dari tertinggi",
+                style = ProfText.Meta,
+                modifier = Modifier.weight(1f)
             )
-            IconButton(onClick = onNotificationClick) {
+            if (isSelf && visibility != null) {
                 Icon(
-                    imageVector = Icons.Default.Notifications,
-                    contentDescription = "Notifications"
+                    if (visibility == "public") Icons.Outlined.Public else Icons.Outlined.Lock,
+                    contentDescription = null,
+                    tint = ProfColors.GreenText,
+                    modifier = Modifier.size(12.dp)
                 )
-            }
-        }
-
-        PullToRefreshBox(
-            isRefreshing = isRefreshing,
-            onRefresh = {
-                isRefreshing = true
-                authViewModel.fetchProfile()
-            },
-            modifier = Modifier.fillMaxSize()
-        ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-        ) {
-            // Profile Header - Enhanced with gradient and better layout
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                Primary,
-                                PrimaryDark
-                            )
-                        ),
-                        shape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
-                    )
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    // Avatar with photo support
-                    Box(
-                        modifier = Modifier
-                            .size(110.dp)
-                            .shadow(8.dp, CircleShape)
-                            .clip(CircleShape)
-                            .background(Color.White)
-                            .border(3.dp, Color.White.copy(alpha = 0.5f), CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (!memberPhoto.isNullOrEmpty()) {
-                            AsyncImage(
-                                model = memberPhoto,
-                                contentDescription = "Profile Photo",
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape),
-                                contentScale = ContentScale.Crop
-                            )
-                        } else {
-                            Text(
-                                text = displayName.take(2).uppercase(),
-                                style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Primary
-                            )
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    Text(
-                        text = displayName,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-
-                    Text(
-                        text = displayEmail,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White.copy(alpha = 0.9f)
-                    )
-
-                    // Member Badge - shows status and type
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        // Status Badge
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = when (memberStatus) {
-                                "active" -> Color.White.copy(alpha = 0.2f)
-                                "pending" -> Secondary.copy(alpha = 0.3f)
-                                "blocked" -> Error.copy(alpha = 0.3f)
-                                else -> Color.White.copy(alpha = 0.2f)
-                            },
-                            modifier = Modifier.padding(top = 4.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = when (memberStatus) {
-                                        "active" -> if (canUseMemberFeatures) Icons.Default.Verified else Icons.Default.Person
-                                        "pending" -> Icons.Default.Schedule
-                                        "blocked" -> Icons.Default.Block
-                                        else -> Icons.Default.Verified
-                                    },
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp),
-                                    tint = Color.White
-                                )
-                                Text(
-                                    text = when (memberStatus) {
-                                        "active" -> if (canUseMemberFeatures) "Member Aktif" else "Pengguna Umum"
-                                        "pending" -> if (isPendingMembership) "Pengajuan Member" else "Menunggu Persetujuan"
-                                        "blocked" -> "Diblokir"
-                                        else -> "Member"
-                                    },
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                            }
-                        }
-
-                        // Type Badge
-                        if (!memberType.isNullOrEmpty() && (canUseMemberFeatures || isPendingMembership)) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = Color.White.copy(alpha = 0.15f),
-                                modifier = Modifier.padding(top = 4.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.School,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                        tint = Color.White
-                                    )
-                                    Text(
-                                        text = memberType ?: "",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Stats Card - Using real data from profile statistics
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .offset(y = (-20).dp),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 8.dp)
-            ) {
-                if (loading && statistics == null) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 20.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(24.dp),
-                            color = Primary
-                        )
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 20.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        StatItem(
-                            value = "${statistics?.currentBorrowing ?: 0}",
-                            label = "Dipinjam",
-                            icon = Icons.Default.Book,
-                            color = Primary
-                        )
-
-                        VerticalDivider(
-                            modifier = Modifier.height(50.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant
-                        )
-
-                        StatItem(
-                            value = "${statistics?.totalBorrowed ?: 0}",
-                            label = "Total",
-                            icon = Icons.Default.LibraryBooks,
-                            color = Secondary
-                        )
-
-                        VerticalDivider(
-                            modifier = Modifier.height(50.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant
-                        )
-
-                        StatItem(
-                            value = "${statistics?.maxBooksAllowed ?: 2}",
-                            label = "Maks Buku",
-                            icon = Icons.Default.Bookmark,
-                            color = Success
-                        )
-                    }
-                }
-            }
-
-            // Outstanding Fines Card
-            if ((profile?.fines ?: 0) > 0) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .clickable { onFinePaymentClick() },
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = Error.copy(alpha = 0.08f)
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Warning,
-                                    contentDescription = null,
-                                    tint = Error,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                                Text(
-                                    text = "Denda Tertunggak",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Error
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = "Rp ${String.format("%,d", profile?.fines ?: 0)}",
-                            style = MaterialTheme.typography.headlineMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Error
-                        )
-
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(8.dp),
-                            color = Error.copy(alpha = 0.1f)
-                        ) {
-                            Text(
-                                text = "Buka halaman pembayaran denda untuk melunasi tagihan secara online.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Error.copy(alpha = 0.8f),
-                                modifier = Modifier.padding(12.dp)
-                            )
-                        }
-
-                        Button(
-                            onClick = onFinePaymentClick,
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = ButtonDefaults.buttonColors(containerColor = Primary)
-                        ) {
-                            Icon(Icons.Default.Payments, contentDescription = null, tint = Color.White)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("Bayar Denda Sekarang", color = Color.White, fontWeight = FontWeight.Bold)
-                        }
-
-                        if (statistics != null) {
-                            HorizontalDivider(color = Error.copy(alpha = 0.2f))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Total Denda Dibayar",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "Rp ${String.format("%,d", statistics.totalFinesPaid)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Success
-                                )
-                            }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            if (canUseMemberFeatures) {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Kartu Anggota Digital",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-
-                            Icon(
-                                imageVector = Icons.Default.CreditCard,
-                                contentDescription = null,
-                                tint = Primary
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White)
-                                .padding(20.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                val qrContent = remember(displayMemberCode, displayName, displayEmail) {
-                                    org.json.JSONObject().apply {
-                                        put("type", "member")
-                                        put("member_id", displayMemberCode)
-                                        put("name", displayName)
-                                        put("email", displayEmail)
-                                    }.toString()
-                                }
-
-                                QrCodeDisplay(
-                                    content = qrContent,
-                                    size = 180.dp
-                                )
-
-                                Text(
-                                    text = displayMemberCode,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Primary,
-                                    letterSpacing = 2.sp
-                                )
-                            }
-                        }
-
-                        if (statistics != null) {
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Durasi Pinjam",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "${statistics.borrowDuration} hari",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Total Denda Dibayar",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "Rp ${statistics.totalFinesPaid}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (statistics.totalFinesPaid > 0) Error else Success
-                                )
-                            }
-                        }
-
-                        Text(
-                            text = "Tunjukkan QR Code ini untuk peminjaman buku di perpustakaan",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-            } else {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = if (isPendingMembership) "Pengajuan Member Sedang Diproses" else "Jadi Member untuk Akses Fitur Peminjaman",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (isPendingMembership) {
-                                "Permintaan Anda sedang ditinjau admin. Anda tetap bisa melihat katalog sementara menunggu persetujuan."
-                            } else {
-                                "Akun Anda saat ini mode lihat-lihat. Ajukan member untuk mulai pinjam buku, ulas, dan favorit."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        if (!profile?.membershipRejectionReason.isNullOrBlank()) {
-                            Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Error.copy(alpha = 0.1f)
-                            ) {
-                                Text(
-                                    text = "Alasan penolakan terakhir: ${profile?.membershipRejectionReason}",
-                                    modifier = Modifier.padding(10.dp),
-                                    color = Error,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                        }
-
-                        Button(
-                            onClick = {
-                                requestPhone = memberPhone ?: ""
-                                requestAddress = memberAddress ?: ""
-                                requestType = memberType ?: "Umum"
-                                requestIdentityCard = ""
-                                showRequestMemberDialog = true
-                            },
-                            enabled = !isPendingMembership,
-                            shape = RoundedCornerShape(10.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Primary)
-                        ) {
-                            Text(if (isPendingMembership) "Menunggu Persetujuan" else "Ajukan Menjadi Member")
-                        }
-                    }
-                }
-            }
- 
-            Spacer(modifier = Modifier.height(20.dp))
-
-            // Menu Section Title
-            Text(
-                text = "PENGATURAN AKUN",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = Primary,
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-                letterSpacing = 1.sp
-            )
-
-            // Menu Items Card
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-            ) {
-                Column {
-                    ProfileMenuItem(
-                        icon = Icons.Default.Person,
-                        title = "Edit Profil",
-                        subtitle = "Ubah nama, telepon, dan alamat",
-                        onClick = onEditProfileClick
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-
-                    ProfileMenuItem(
-                        icon = Icons.Default.Settings,
-                        title = "Pengaturan",
-                        subtitle = "Notifikasi, tema, dan keamanan",
-                        onClick = onSettingsClick
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-
-                    ProfileMenuItem(
-                        icon = Icons.Default.Help,
-                        title = "Bantuan & FAQ",
-                        subtitle = "Pertanyaan umum dan panduan",
-                        onClick = onHelpClick
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
-
-                    ProfileMenuItem(
-                        icon = Icons.Default.Info,
-                        title = "Tentang Aplikasi",
-                        subtitle = "Versi dan informasi pengembang",
-                        onClick = onAboutClick
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Logout Button
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = Error.copy(alpha = 0.1f)
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showLogoutDialog = true }
-                        .padding(20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Logout,
-                        contentDescription = null,
-                        tint = Error,
-                        modifier = Modifier.size(24.dp)
-                    )
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    Text(
-                        text = "Keluar dari Akun",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Error
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // App Version
-            Text(
-                text = "PinjamIn Perpus v1.0.0",
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 24.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-        }
-        } // PullToRefreshBox end
-    }
-
-    if (showRequestMemberDialog) {
-        var selectedTypeState by remember { mutableStateOf(requestType.ifBlank { "Umum" }) }
-        var typeExpandedState by remember { mutableStateOf(false) }
-        val memberTypesList = listOf("Siswa", "Mahasiswa", "Dosen", "Umum")
-        val isDialogFormValid = requestPhone.isNotBlank() && requestAddress.isNotBlank() &&
-            (requestIdentityCard.isNotBlank() || selectedTypeState == "Umum") &&
-            (requestPhone.startsWith("08") || requestPhone.startsWith("+62")) &&
-            requestAddress.length >= 10
-
-        AlertDialog(
-            onDismissRequest = { showRequestMemberDialog = false },
-            properties = DialogProperties(
-                usePlatformDefaultWidth = false,
-                dismissOnBackPress = true,
-                dismissOnClickOutside = true
-            ),
-            icon = {
-                Surface(
-                    modifier = Modifier.size(48.dp),
-                    shape = CircleShape,
-                    color = Primary.copy(alpha = 0.1f)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Default.CardMembership,
-                            contentDescription = null,
-                            tint = Primary,
-                            modifier = Modifier.size(26.dp)
-                        )
-                    }
-                }
-            },
-            title = {
+                Spacer(Modifier.width(5.dp))
                 Text(
-                    text = "Ajukan Menjadi Member",
-                    fontWeight = FontWeight.Bold,
-                    style = MaterialTheme.typography.titleLarge,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            },
-            text = {
-                val dialogScrollState = rememberScrollState()
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 400.dp)
-                        .verticalScroll(dialogScrollState)
-                ) {
-                    Text(
-                        text = "Lengkapi data berikut agar dapat mengakses fitur peminjaman buku, ulasan, dan favorit.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
+                    "Terlihat: ${ProfFormat.visibilityLabel(visibility)}",
+                    style = ProfText.Meta.copy(
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        color = ProfColors.GreenText
                     )
-
-                    // Phone input
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Nomor Telepon / WhatsApp *",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        OutlinedTextField(
-                            value = requestPhone,
-                            onValueChange = { requestPhone = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("Contoh: 081234567890") },
-                            leadingIcon = {
-                                Icon(Icons.Default.Phone, contentDescription = null, tint = Primary)
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                            )
-                        )
-                    }
-
-                    // Address input
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Alamat Domisili *",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        OutlinedTextField(
-                            value = requestAddress,
-                            onValueChange = { requestAddress = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            placeholder = { Text("Alamat lengkap domisili saat ini") },
-                            leadingIcon = {
-                                Icon(Icons.Default.Home, contentDescription = null, tint = Primary)
-                            },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Primary,
-                                unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                            )
-                        )
-                    }
-
-                    // Dropdown Type Member
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "Kategori Member *",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-
-                        ExposedDropdownMenuBox(
-                            expanded = typeExpandedState,
-                            onExpandedChange = { typeExpandedState = !typeExpandedState }
-                        ) {
-                            OutlinedTextField(
-                                value = selectedTypeState,
-                                onValueChange = {},
-                                readOnly = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .menuAnchor(),
-                                leadingIcon = {
-                                    Icon(Icons.Default.School, contentDescription = null, tint = Primary)
-                                },
-                                trailingIcon = {
-                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = typeExpandedState)
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = Primary,
-                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                                )
-                            )
-
-                            ExposedDropdownMenu(
-                                expanded = typeExpandedState,
-                                onDismissRequest = { typeExpandedState = false }
-                            ) {
-                                memberTypesList.forEach { typeOption ->
-                                    DropdownMenuItem(
-                                        text = { Text(typeOption, fontWeight = if (selectedTypeState == typeOption) FontWeight.Bold else FontWeight.Normal) },
-                                        onClick = {
-                                            selectedTypeState = typeOption
-                                            requestType = typeOption
-                                            typeExpandedState = false
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    // Identity Card input for non-Umum
-                    if (selectedTypeState != "Umum") {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = "Nomor Kartu Identitas / NIS / NIM / NIDN *",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            OutlinedTextField(
-                                value = requestIdentityCard,
-                                onValueChange = { requestIdentityCard = it },
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = { Text("Masukkan nomor identitas/KTP/NIM") },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Badge, contentDescription = null, tint = Primary)
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = Primary,
-                                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
-                                )
-                            )
-                        }
-                    }
-
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Info,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = "Email kontak menggunakan email akun aktif.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        authViewModel.requestMembership(
-                            phone = requestPhone.trim(),
-                            address = requestAddress.trim(),
-                            type = selectedTypeState,
-                            identityCard = requestIdentityCard.ifBlank { null }
-                        )
-                        showRequestMemberDialog = false
-                    },
-                    enabled = isDialogFormValid,
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Primary),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Kirim Pengajuan Member", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showRequestMemberDialog = false },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Batal", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                )
             }
+        }
+    }
+
+    if (state.ratingsLoading && state.ratingsItems.isEmpty()) {
+        items(2) { SkeletonGrid() }
+        return
+    }
+
+    if (state.ratingsLocked) {
+        item(key = "locked") {
+            ProfEmptyState(
+                title = "Rating tidak ditampilkan",
+                body = "Rating hanya dibagikan kepada pengikut. Ikuti akun ini untuk melihatnya, jika ia mengizinkan.",
+                icon = Icons.Outlined.Lock
+            )
+        }
+        return
+    }
+
+    if (state.ratingsItems.isEmpty()) {
+        item(key = "empty") {
+            ProfEmptyState(
+                title = "Belum ada rating",
+                body = "Beri rating buku yang sudah kamu baca — rating muncul di sini dan bisa dilihat pengikutmu.",
+                icon = Icons.Outlined.Explore
+            )
+        }
+        return
+    }
+
+    addGrid(of = state.ratingsItems, columns = 3) { item ->
+        ProfBookTile(
+            title = item.book?.title,
+            author = item.book?.author,
+            coverUrl = item.book?.coverUrl ?: item.book?.cover,
+            rating = item.rating,
+            onClick = { item.book?.id?.let(onOpenBook) }
         )
     }
 
-    if (showLogoutDialog) {
-        LogoutConfirmationDialog(
-            onConfirm = {
-                showLogoutDialog = false
-                googleSignInClient.signOut().addOnCompleteListener {
-                    authViewModel.logout()
-                    onLogoutClick()
-                }
-            },
-            onDismiss = { showLogoutDialog = false }
-        )
+    if (state.ratingsPage < state.ratingsLastPage) {
+        item(key = "more-ratings") {
+            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                ProfButton(label = "Muat lebih banyak", onClick = onLoadMore, style = ProfButtonStyle.Outline)
+            }
+        }
     }
 }
 
-@Composable
-private fun StatItem(
-    value: String,
-    label: String,
-    icon: ImageVector,
-    color: Color
+// ==================== TAB KOLEKSI ====================
+
+private fun androidx.compose.foundation.lazy.LazyListScope.listsSection(
+    state: com.pinjaminperpus.mobile_android.ui.viewmodel.ProfileTabsUiState,
+    total: Int,
+    isSelf: Boolean,
+    onOpenLists: () -> Unit,
+    onOpenList: (String) -> Unit,
+    onLoadMore: () -> Unit
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
+    item(key = "lists-info") {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = color,
-                modifier = Modifier.size(20.dp)
-            )
             Text(
-                text = value,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = color
+                if (total > 0) "$total koleksi tematik" else "Belum ada koleksi tematik",
+                style = ProfText.Meta,
+                modifier = Modifier.weight(1f)
+            )
+            if (isSelf) {
+                ProfButton(
+                    label = "Buat Koleksi",
+                    onClick = onOpenLists,
+                    style = ProfButtonStyle.Outline,
+                    icon = Icons.Outlined.Add
+                )
+            }
+        }
+    }
+
+    if (state.listsLoading && state.listsItems.isEmpty()) {
+        items(2) { SkeletonListCards() }
+        return
+    }
+
+    if (state.listsLocked) {
+        item(key = "locked") {
+            ProfEmptyState(
+                title = "Koleksi tidak ditampilkan",
+                body = "Koleksi tematik pemilik akun hanya terlihat oleh pengikut yang disetujui.",
+                icon = Icons.Outlined.Lock
             )
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        return
+    }
+
+    if (state.listsItems.isEmpty()) {
+        item(key = "empty") {
+            ProfEmptyState(
+                title = "Belum ada koleksi",
+                body = "Koleksi tematik mengelompokkan buku, misalnya “Buku yang Mengubah Perspektif”. Buat koleksi pertamamu.",
+                actionLabel = if (isSelf) "Buat Koleksi" else null,
+                onAction = if (isSelf) onOpenLists else null
+            )
+        }
+        return
+    }
+
+    items(state.listsItems.chunked(2), key = { row -> "lrow-${row.first().id}" }) { row ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            row.forEach { list ->
+                ListCard(
+                    list = list,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onOpenList(list.slug) }
+                )
+            }
+            if (row.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+
+    if (state.listsPage < state.listsLastPage) {
+        item(key = "more-lists") {
+            Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                ProfButton(label = "Muat lebih banyak", onClick = onLoadMore, style = ProfButtonStyle.Outline)
+            }
+        }
     }
 }
 
 @Composable
-private fun ProfileMenuItem(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(20.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Primary.copy(alpha = 0.1f)),
-            contentAlignment = Alignment.Center
-        ) {
+private fun ListCard(list: ReadingListResponse, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Column(modifier = modifier.clickableNoRipple(onClick)) {
+        ProfCoverFan(coverUrls = list.coverUrls, seed = list.slug)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            list.title,
+            style = ProfText.ListTitle,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.height(3.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(
-                imageVector = icon,
+                if (list.visibility == "public") Icons.Outlined.Public else Icons.Outlined.Lock,
                 contentDescription = null,
-                tint = Primary,
-                modifier = Modifier.size(24.dp)
+                tint = ProfColors.Muted,
+                modifier = Modifier.size(12.dp)
             )
+            Spacer(Modifier.width(4.dp))
+            Text("${list.itemsCount} buku", style = ProfText.Meta)
         }
+    }
+}
 
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+// ==================== pembantu grid & skeleton ====================
+
+private fun <T> androidx.compose.foundation.lazy.LazyListScope.addGrid(
+    of: List<T>,
+    columns: Int,
+    itemContent: @Composable (T) -> Unit
+) {
+    items(of.chunked(columns), key = { row -> row.joinToString("-") { it.hashCode().toString() } }) { row ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            row.forEach { item ->
+                Box(Modifier.weight(1f)) { itemContent(item) }
+            }
+            repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
         }
+    }
+}
 
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
+@Composable
+private fun SkeletonGrid() {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        repeat(3) {
+            Column(Modifier.weight(1f)) {
+                ProfSkeletonBox(height = 150.dp, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(8.dp))
+                ProfSkeletonBox(height = 12.dp, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun SkeletonListCards() {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        repeat(2) {
+            Column(Modifier.weight(1f)) {
+                ProfSkeletonBox(height = 150.dp, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(10.dp))
+                ProfSkeletonBox(height = 16.dp, modifier = Modifier.fillMaxWidth())
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProfileSkeleton() {
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ProfSkeletonBox(height = 76.dp, modifier = Modifier.size(76.dp), corner = 38.dp)
+            Spacer(Modifier.width(16.dp))
+            Column {
+                ProfSkeletonBox(height = 24.dp, modifier = Modifier.width(180.dp))
+                Spacer(Modifier.height(8.dp))
+                ProfSkeletonBox(height = 14.dp, modifier = Modifier.width(110.dp))
+            }
+        }
+        Spacer(Modifier.height(20.dp))
+        ProfSkeletonBox(height = 14.dp, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(8.dp))
+        ProfSkeletonBox(height = 14.dp, modifier = Modifier.fillMaxWidth(0.7f))
+        Spacer(Modifier.height(20.dp))
+        ProfSkeletonBox(height = 64.dp, modifier = Modifier.fillMaxWidth())
+        Spacer(Modifier.height(18.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ProfSkeletonBox(height = 44.dp, modifier = Modifier.weight(1f))
+            ProfSkeletonBox(height = 44.dp, modifier = Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(24.dp))
+        SkeletonGrid()
+        Spacer(Modifier.height(20.dp))
+        CircularProgressIndicator(
+            color = ProfColors.Green,
+            modifier = Modifier.size(20.dp).align(Alignment.CenterHorizontally)
         )
     }
 }
+
+/** Klik tanpa ripple agar tinggi baris tetap seperti prototipe. */
+private fun Modifier.clickableNoRipple(onClick: () -> Unit): Modifier =
+    this.clickable(
+        interactionSource = MutableInteractionSource(),
+        indication = null,
+        onClick = onClick
+    )
